@@ -5,19 +5,28 @@
 
 using namespace Rcpp;
 
+#ifdef RCPP_USE_GLOBAL_ROSTREAM
+Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
+Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
+#endif
+
 // testfun
-int testfun();
-RcppExport SEXP _rcocl_testfun() {
+NumericVector testfun(String kernel_code, int plat_num, int dev_num, int workers);
+RcppExport SEXP _rcocl_testfun(SEXP kernel_codeSEXP, SEXP plat_numSEXP, SEXP dev_numSEXP, SEXP workersSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
-    rcpp_result_gen = Rcpp::wrap(testfun());
+    Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
+    Rcpp::traits::input_parameter< int >::type plat_num(plat_numSEXP);
+    Rcpp::traits::input_parameter< int >::type dev_num(dev_numSEXP);
+    Rcpp::traits::input_parameter< int >::type workers(workersSEXP);
+    rcpp_result_gen = Rcpp::wrap(testfun(kernel_code, plat_num, dev_num, workers));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_rcocl_testfun", (DL_FUNC) &_rcocl_testfun, 0},
+    {"_rcocl_testfun", (DL_FUNC) &_rcocl_testfun, 4},
     {NULL, NULL, 0}
 };
 
