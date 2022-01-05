@@ -6,7 +6,7 @@
 #' @param dev_num     The device number to run on
 #' @param workers     the number of jobs to enqueue
 #' @export testfun
-testfun <- function(kernel_code, plat_num, dev_num, workers) {
-    .Call('_rcocl_testfun', PACKAGE = 'rcocl', kernel_code, plat_num, dev_num, workers)
+testfun <- function(kernel_code, plat_num, dev_num, dat, choice, dat_n, config) {
+    .Call('_rcocl_testfun', PACKAGE = 'rcocl', kernel_code, plat_num, dev_num, dat, choice, dat_n, config)
 }
 

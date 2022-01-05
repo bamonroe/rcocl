@@ -11,22 +11,25 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // testfun
-NumericVector testfun(String kernel_code, int plat_num, int dev_num, int workers);
-RcppExport SEXP _rcocl_testfun(SEXP kernel_codeSEXP, SEXP plat_numSEXP, SEXP dev_numSEXP, SEXP workersSEXP) {
+NumericVector testfun(String kernel_code, int plat_num, int dev_num, NumericMatrix dat, IntegerVector choice, int dat_n, List config);
+RcppExport SEXP _rcocl_testfun(SEXP kernel_codeSEXP, SEXP plat_numSEXP, SEXP dev_numSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP dat_nSEXP, SEXP configSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
     Rcpp::traits::input_parameter< int >::type plat_num(plat_numSEXP);
     Rcpp::traits::input_parameter< int >::type dev_num(dev_numSEXP);
-    Rcpp::traits::input_parameter< int >::type workers(workersSEXP);
-    rcpp_result_gen = Rcpp::wrap(testfun(kernel_code, plat_num, dev_num, workers));
+    Rcpp::traits::input_parameter< NumericMatrix >::type dat(datSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type choice(choiceSEXP);
+    Rcpp::traits::input_parameter< int >::type dat_n(dat_nSEXP);
+    Rcpp::traits::input_parameter< List >::type config(configSEXP);
+    rcpp_result_gen = Rcpp::wrap(testfun(kernel_code, plat_num, dev_num, dat, choice, dat_n, config));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_rcocl_testfun", (DL_FUNC) &_rcocl_testfun, 4},
+    {"_rcocl_testfun", (DL_FUNC) &_rcocl_testfun, 7},
     {NULL, NULL, 0}
 };
 

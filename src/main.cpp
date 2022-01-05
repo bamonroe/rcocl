@@ -16,7 +16,10 @@ NumericVector testfun
 String kernel_code,
 int plat_num,
 int dev_num,
-int workers
+NumericMatrix dat,
+IntegerVector choice,
+int dat_n,
+List config
 )
 {
 	int dbug = 0;
@@ -56,24 +59,8 @@ int workers
 	cl::Program::Sources sources;
 
 	// Add the kernel code to the sources
-	std::string k = kernel_code.get_cstring();
-	std::string kernel_code2 =
-	"   void kernel simple_add(global const int* A, global const int* B, global int* C, "
-	"                          global const int* N) {"
-	"       int ID, Nthreads, n, ratio, start, stop;"
-	""
-	"       ID = get_global_id(0);"
-	"       Nthreads = get_global_size(0);"
-	"       n = N[0];"
-	""
-	"       ratio = (n / Nthreads);"  // number of elements for each thread
-	"       start = ratio * ID;"
-	"       stop  = ratio * (ID + 1);"
-	""
-	"       for (int i=start; i<stop; i++)"
-	"           C[i] = A[i] + B[i];"
-	"   }";
-    sources.push_back({kernel_code2.c_str(), kernel_code2.length()});
+	std::string _k = kernel_code.get_cstring();
+    sources.push_back({_k.c_str(), _k.length()});
 
 	// Need to have a program built in the context
 	cl::Program program(context, sources);
@@ -83,50 +70,88 @@ int workers
 		exit(1);
 	}
 
-	// apparently OpenCL only likes arrays ...
-	// N holds the number of elements in the vectors we want to add
-	int N[1] = {n};
+	// From here down is problem specific
+	// How many buffers 
+	int n_buffers = 0;
 
-	// create buffers on device (allocate space on GPU)
-	cl::Buffer buffer_A(context, CL_MEM_READ_WRITE, sizeof(int) * n);
-	cl::Buffer buffer_B(context, CL_MEM_READ_WRITE, sizeof(int) * n);
-	cl::Buffer buffer_C(context, CL_MEM_READ_WRITE, sizeof(int) * n);
-	cl::Buffer buffer_N(context, CL_MEM_READ_ONLY,  sizeof(int));
+	// The output vector
+	n_buffers += 1;
+	// The parameter vector
+	n_buffers += 1;
+	// The number of colums of the regular data
+	n_buffers += dat.ncol();
+	// We also have a separate integer choice vector
+	n_buffers += 1;
 
-	// create things on here (CPU)
-	int A[n], B[n];
-	for (int i = 0; i < n; i++)
-	{
-		A[i] = 3;
-		B[i] = n - i - 1;
+	// Declare the array of buffers
+	cl::Buffer buffers[n_buffers];
+
+	// Initialize the buffers, j will keep track of the full index
+	int j = 0;
+	
+	// Add the likelihood column (results / output vector)
+	buffers[++j] = cl::Buffer(context, CL_MEM_WRITE_ONLY, sizeof(double) * dat_n);
+	// Add column for parameters 
+	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * dat_n);
+	// Add the Dat vectors
+	for (int i = 0; i < dat.ncol(); i++) {
+		buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * dat_n);
 	}
-	// create a queue (a queue of commands that the GPU will execute)
+	// Add the choice column
+	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(int) * dat_n);
+
+	// Create a queue (a queue of commands that the GPU will execute)
 	cl::CommandQueue queue(context, default_device);
 
-	// push write commands to queue
-	queue.enqueueWriteBuffer(buffer_A, CL_TRUE, 0, sizeof(int)*n, A);
-	queue.enqueueWriteBuffer(buffer_B, CL_TRUE, 0, sizeof(int)*n, B);
-	queue.enqueueWriteBuffer(buffer_N, CL_TRUE, 0, sizeof(int),   N);
+	// Number of rows in the data
+	int nrows = config["nrows"];
+	// Number of workers
+	int workers = config["workers"];
+	// Number of parameters
+	int npar = config["npar"];
+	// Number of iterations
+	int iterations = config["iterations"];
 
-	// Run the kernel
-	cl::Kernel simple_add = cl::Kernel(program, "simple_add");
-	simple_add.setArg(0, buffer_A);
-	simple_add.setArg(1, buffer_B);
-	simple_add.setArg(2, buffer_C);
-	simple_add.setArg(3, buffer_N);
+	// Set the two arrays that will be continuously modified
+	double ll[workers];
+	double par[workers * npar];
 
-	queue.enqueueNDRangeKernel(simple_add,
-		cl::NullRange,
-		cl::NDRange(workers),
-		cl::NullRange);
-
-	int result[n];
-
-    // read result from GPU to here
-    queue.enqueueReadBuffer(buffer_C, CL_TRUE, 0, sizeof(int)*n, result);
-
+	// Likelihood buffer
+	queue.enqueueWriteBuffer(buffers[0], CL_TRUE, 0, sizeof(double) * workers, ll);
+	// The regular data
+	for (int i = 0; i < dat.ncol() ; i++) {
+		j = i + 2;
+		queue.enqueueWriteBuffer(buffers[j], CL_TRUE, 0, sizeof(double) * nrows, dat.column(i).begin());
+	}
+	// The choice data
+	queue.enqueueWriteBuffer(buffers[++j], CL_TRUE, 0, sizeof(int) * nrows, choice);
 	queue.finish();
-	NumericVector out(result, &result[n]);
+
+	for (int iter = 0; iter < iterations ; iter++) {
+		// Set the parameter buffer and go
+		queue.enqueueWriteBuffer(buffers[1], CL_TRUE, 0, sizeof(double) * workers * npar, par);
+
+		// Run the kernel
+		cl::Kernel simple_add = cl::Kernel(program, "simple_add");
+		for (int i = 0; i < j ; i++) {
+			simple_add.setArg(i, buffers[i]);
+		}
+
+		queue.enqueueNDRangeKernel(simple_add,
+			cl::NullRange,
+			cl::NDRange(workers),
+			cl::NullRange);
+
+		// read result from GPU to here
+		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)*n, ll);
+
+		// Do something with ll now
+		// Do something with par now
+		
+	}
+
+	// We're done
+	NumericVector out(ll, &ll[workers]);
 
 	return out;
 };
