@@ -4,9 +4,13 @@
 #' @param kernel_code The code for the kernel
 #' @param plat_num    The platform to run on
 #' @param dev_num     The device number to run on
-#' @param workers     the number of jobs to enqueue
-#' @export testfun
-testfun <- function(kernel_code, plat_num, dev_num, dat, choice, dat_n, config) {
-    .Call('_rcocl_testfun', PACKAGE = 'rcocl', kernel_code, plat_num, dev_num, dat, choice, dat_n, config)
+#' @param dat         The non-choice data
+#' @param choice      The vector of choices
+#' @param config      A list of configuration items
+#' @param pars        The initial list of directories
+#' @param jump        The jump standard deviations
+#' @export prefetch_mcmc
+prefetch_mcmc <- function(kernel_code, plat_num, dev_num, dat, choice, config, par, jump) {
+    .Call('_rcocl_prefetch_mcmc', PACKAGE = 'rcocl', kernel_code, plat_num, dev_num, dat, choice, config, par, jump)
 }
 
