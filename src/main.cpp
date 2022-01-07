@@ -1,17 +1,18 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
-#include "structs.hpp"
+#include "main.hpp"
 
 #define __CL_ENABLE_EXCEPTIONS 
 
 using namespace Rcpp;
 
 // Get index for the buffer from the node id and parameter number
-int bi(int nid, int i, conf *cfg)
+int bi(int nid, int i, const conf *cfg)
 {
 	return nid * cfg->NPARS + i;
 };
 
+//' @title Prefetch MCMC algorithm
 //' @param kernel_code The code for the kernel
 //' @param plat_num    The platform to run on
 //' @param dev_num     The device number to run on
@@ -24,18 +25,19 @@ int bi(int nid, int i, conf *cfg)
 // [[Rcpp::export]]
 NumericVector prefetch_mcmc
 (
-String kernel_code,
-int plat_num,
-int dev_num,
-NumericMatrix dat,
-IntegerVector choice,
-List config,
-NumericVector par,
-NumericVector jump
+	String kernel_code,
+	int plat_num,
+	int dev_num,
+	NumericMatrix dat,
+	IntegerVector choice,
+	List config,
+	NumericVector par,
+	NumericVector jump
 )
 {
 	RNGScope scope;
 	int dbug = 1;
+	const int show = 1;
 	
 	// Number of rows in the data
 	int nrows = config["nrows"];
@@ -47,7 +49,6 @@ NumericVector jump
 	int iterations = config["iterations"];
 	// Number of iterations
 	std::string kernel_name = config["kernel_name"];
-
 
 	// Some pieces need to be carried arround, so let's save them in a struct
 	conf cfg = {
@@ -178,16 +179,25 @@ NumericVector jump
 	// The regular data
 	for (int i = 0; i < dat.ncol() ; i++) {
 		j = i + 2;
-		queue.enqueueWriteBuffer(buffers[j], CL_TRUE, 0, sizeof(double) * nrows, dat.column(i).begin());
+		queue.enqueueWriteBuffer(buffers[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
 	}
 	// The choice data
-	queue.enqueueWriteBuffer(buffers[++j], CL_TRUE, 0, sizeof(int) * nrows, choice);
+	queue.enqueueWriteBuffer(buffers[++j], CL_FALSE, 0, sizeof(int) * nrows, choice);
 
 	// Set the array that will hold the likelihoods
 	double ll[work_items];
+	// Set the numeric vector that will hold all the samples
+	NumericVector samples((cfg.NPARS + 1) * iterations);
 
 	// And loop through the iterations
 	for (int iter = 0; iter < iterations ; iter++) {
+
+		// These both need to have finished
+		queue.finish();
+
+		// Generate the tree of nodes
+		gen_tree(show, a, &par, nodes, &jump, &cfg);
+
 		// Set the parameter and jump buffers 
 		queue.enqueueWriteBuffer(buffers[1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
 		queue.enqueueWriteBuffer(buffers[2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, jump.begin());
@@ -207,11 +217,34 @@ NumericVector jump
 
 		// Kernel needs to have finished
 		queue.finish();
-		// read result from GPU to here
-		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
 
-		// Do something with ll now
-		// Do something with par now
+		// Read result from GPU to here - blocking
+		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
+		
+		// Calculate the real_path
+		calc_path(nodes, ll, path, &a, &cfg);
+		
+		// Current and parent nodes
+		node *cn = &nodes[path[0]];
+		node *pn = &nodes[cn->parent];
+
+		// The buffer position for this node
+		int xpos = path[1] ? cn->X_j : cn->X_s;
+
+		// Save the posterior likelihood
+		samples[iter * (cfg.NPARS + 1)] = ll[path[0]];
+
+		int j;
+		for (int i = 1; i < (cfg.NPARS + 1); i++)
+		{
+			j = i - 1;
+			// Assign the final points to the beginning of the chain
+			// for the next iteration
+			par[j]           = par[xpos + j];
+			// Save these points as the sample as well
+			samples[(iter * (cfg.NPARS + 1)) + i] = par[xpos + j];
+		}
+
 	}
 
 	// We're done
