@@ -188,6 +188,10 @@ void calc_path(std::vector<node> &nodes, double *ll, int *path, double *a, conf 
 
 		pi = nodes.at(cn.child_j).id;
 
+		// Rcout << "\ncode = "    << cnode     << std::endl;
+		// Rcout << "ll[prop] = "  << ll[pi]    << std::endl;
+		// Rcout << "ll[cnode] = " << ll[cnode] << std::endl;
+
 		// Calculate the ratio
 		ratio = exp(ll[pi] - ll[cnode]);
 		// Bound it to [0, 1]
@@ -216,6 +220,7 @@ void calc_path(std::vector<node> &nodes, double *ll, int *path, double *a, conf 
 		}
 
 	}
-	Rcout << "Went " << i << " steps." << std::endl;
+	// Rcout << "Went " << i << " steps." << std::endl;
+	// Rcout << "cnode: " << cnode << std::endl << std::endl;
 	//*a = *a / i;
 };

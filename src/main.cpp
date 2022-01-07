@@ -196,6 +196,17 @@ NumericVector prefetch_mcmc
 		// These both need to have finished
 		queue.finish();
 
+		//Rcout << "\npar:" << std::endl;
+		//for (int i = 0; i < cfg.POINTS ; i++)
+		//{
+		//	Rcout << "i: " << i << std::endl;
+		//	for (int j = 0; j < cfg.NPARS ; j++)
+		//	{
+		//		Rcout << "j: " << j << "\t" << par[i * cfg.NPARS + j] << std::endl;
+		//	}
+		//	Rcout << std::endl;
+		//}
+
 		// Generate the tree of nodes
 		gen_tree(show, a, &par, nodes, &jump, &cfg);
 
