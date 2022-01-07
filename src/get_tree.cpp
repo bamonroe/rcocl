@@ -39,17 +39,18 @@ int gnode(std::vector<node> &nvec, int ni)
 // problem dependent.
 void add_points(
 	const node* child,
-	nvec *buffer,
+	nvec *par,
 	const nvec *jump_sd,
 	const conf *cfg
 )
 {
-	// Now we need to add the new jump points to the buffer
+	int dbug = 1;
+	// Now we need to add the new jump points to the parameter buffer
 	// The right hand side of the equality here should be replaced with some
 	// random number generater that is dependent on the child's stay point
 	for (int j = 0; j < cfg->NPARS; j++)
 	{
-		buffer->at(child->X_j + j) = Rf_rnorm(buffer->at(child->X_s + j), jump_sd->at(j));
+		par->at(child->X_j + j) = Rf_rnorm(par->at(child->X_s + j), jump_sd->at(j));
 	}
 };
 
@@ -138,6 +139,24 @@ void gen_tree(
 		cnode = gnode(nodes, i + 1);
 	}
 
+	if (show)
+	{
+		for (int i = 0; i < cfg->POINTS1; i++)
+		{
+			Rcout << "nodes.at(i).id       " << nodes.at(i).id       << std::endl;
+			Rcout << "nodes.at(i).s_point  " << nodes.at(i).s_point  << std::endl;
+			Rcout << "nodes.at(i).j_point  " << nodes.at(i).j_point  << std::endl;
+			Rcout << "nodes.at(i).parent   " << nodes.at(i).parent   << std::endl;
+			Rcout << "nodes.at(i).parent_sj" << nodes.at(i).parent_sj<< std::endl;
+			Rcout << "nodes.at(i).child_s  " << nodes.at(i).child_s  << std::endl;
+			Rcout << "nodes.at(i).child_j  " << nodes.at(i).child_j  << std::endl;
+			Rcout << "nodes.at(i).stay     " << nodes.at(i).stay     << std::endl;
+			Rcout << "nodes.at(i).jump     " << nodes.at(i).jump     << std::endl;
+			Rcout << "nodes.at(i).X_s      " << nodes.at(i).X_s      << std::endl;
+			Rcout << "nodes.at(i).X_j      " << nodes.at(i).X_j      << std::endl;
+			Rcout << "\n\n" << std::endl;
+		}
+	}
 }
 
 // @description Calculate the path that will actually be followed.
@@ -149,56 +168,54 @@ void calc_path(std::vector<node> &nodes, double *ll, int *path, double *a, conf 
 	double ratio;
 	// A random number to resolve the ratio
 	double resolve;
-	int cnode = 0;
 
-	// Index of the current and proposed
-	int pi;
-
-	int i;
-	// Reset the ratio
+	// Check the acceptance probability
 	//*a = 0;
 	double ravg = 0;
 
+	// The current node
+	int  cnode = 0;
+	node cn = nodes.at(cnode);
+	// Index of the proposed node
+	int pi;
+
+	int i;
 	for (i = 0; i < cfg->POINTS1; i++)
 	{
 		// Random uniform number
-		resolve = Rf_runif(1, 1);
+		resolve = Rf_runif(0, 1);
 		// Where in the LL buffer is the LL for the point jumping form the current point
-		pi = nodes.at(nodes.at(cnode).child_j).id;
+
+		pi = nodes.at(cn.child_j).id;
+
 		// Calculate the ratio
 		ratio = exp(ll[pi] - ll[cnode]);
 		// Bound it to [0, 1]
 		ratio  = fmin(1.0, ratio);
 		ravg += ratio;
 
+		// Check if jumping or staying
 		if (ratio > resolve)
 		{
-			// If the jumping position is a point, not a node, break
-			if (nodes.at(cnode).j_point)
-			{
-				path[0] = cnode;
-				path[1] = 1;
-				break;
-			}
-			// Otherwise, go to the child
-			cnode = nodes.at(cnode).child_j;
+			path[1] = 1;
+			cnode = cn.child_j;
 		}
 		else
 		{
-			// If the stay position is a point, not a node, break
-			if (nodes.at(cnode).s_point)
-			{
-				path[0] = cnode;
-				path[1] = 0;
-				break;
-			}
-			// Otherwise, go to the child
-			cnode = nodes.at(cnode).child_s;
+			path[1] = 0;
+			cnode = cn.child_s;
+		}
+
+		// Set the current node
+		path[0] = cnode;
+		cn = nodes.at(cnode);
+
+		// If there is no child to this node, break
+		if (cn.child_j == -1) {
+			break;
 		}
 
 	}
-	printf("i: %d\tr: %f\tnode %d\tratio: %f\n", i, resolve, cnode, ravg / (i + 1));
-
+	Rcout << "Went " << i << " steps." << std::endl;
 	//*a = *a / i;
-
 };

@@ -37,7 +37,7 @@ NumericVector prefetch_mcmc
 {
 	RNGScope scope;
 	int dbug = 1;
-	const int show = 1;
+	const int show = 0;
 	
 	// Number of rows in the data
 	int nrows = config["nrows"];
@@ -60,7 +60,7 @@ NumericVector prefetch_mcmc
 	// The probability of an accept
 	double a;
 	// Default to this
-	a = 0.3;
+	a = 0.5;
 
 	// Make an array of the nodes that will be used
 	std::vector<node> nodes(cfg.POINTS1);
@@ -192,6 +192,7 @@ NumericVector prefetch_mcmc
 	// And loop through the iterations
 	for (int iter = 0; iter < iterations ; iter++) {
 
+		Rcout << "@@main: iter" << iter << std::endl;
 		// These both need to have finished
 		queue.finish();
 
@@ -220,10 +221,10 @@ NumericVector prefetch_mcmc
 
 		// Read result from GPU to here - blocking
 		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
-		
+
 		// Calculate the real_path
 		calc_path(nodes, ll, path, &a, &cfg);
-		
+
 		// Current and parent nodes
 		node *cn = &nodes[path[0]];
 		node *pn = &nodes[cn->parent];
