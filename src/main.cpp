@@ -165,7 +165,8 @@ NumericVector prefetch_mcmc
 	// Add column for jump standard deviations
 	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * work_items);
 	// Add the Dat vectors
-	for (int i = 0; i < dat.ncol(); i++) {
+	for (int i = 0; i < dat.ncol(); i++) 
+	{
 		buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * nrows);
 	}
 	// Add the choice column
@@ -177,7 +178,8 @@ NumericVector prefetch_mcmc
 
 	// Copy over some of the data
 	// The regular data
-	for (int i = 0; i < dat.ncol() ; i++) {
+	for (int i = 0; i < dat.ncol() ; i++) 
+	{
 		j = i + 2;
 		queue.enqueueWriteBuffer(buffers[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
 	}
@@ -219,7 +221,8 @@ NumericVector prefetch_mcmc
 
 		// Run the kernel
 		cl::Kernel kern = cl::Kernel(program, kernel_name.c_str());
-		for (int i = 0; i < buffers.size() ; i++) {
+		for (int i = 0; i < buffers.size() ; i++) 
+		{
 			kern.setArg(i, buffers[i]);
 		}
 		queue.enqueueNDRangeKernel(kern,
