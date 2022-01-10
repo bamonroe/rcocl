@@ -9,11 +9,15 @@ typedef NumericMatrix nmat;
 // @var s_point true if the stay point has no subtrees
 // @var j_point true if the jump point has no subtrees
 // @var parent the number of the parent node
-// @var parent_sj true if the parent is a jump point, false otherwise
+// @var parent_sj true if jumped from parent
+// @var child_s the id node of the safe child, -1 if none
+// @var child_j the id node of the jump child, -1 if none
 // @var stay the probability of staying
 // @var jump the probability of jumping
-// @var X_s the vector of parameters at the stay point
-// @var X_j the vector of parameters at the jump point
+// @var X_s the point in the vector of parameters of the stay point
+// @var X_j the point in the vector of parameters of the jump point
+// @var path_s Has the path of "stay" been traversed when generating parameters
+// @var path_j Has the path of "jump" been traversed when generating parameters
 typedef struct
 {
 	int id;
@@ -36,21 +40,38 @@ typedef struct
 	int POINTS1;
 } conf;
 
+typedef struct
+{
+	double ratio;
+	int n;
+} ravg;
+
+
 void gen_tree(
 	const int show,
 	const double a,
-	nvec *par,
 	std::vector<node>  &nodes,
 	const nvec *jump_sd,
 	const conf  *cfg
 );
 
 void calc_path(
-	std::vector<node>   &nodes,
+	std::vector<node> &nodes,
 	double *ll,
-	int    *path,
-	double *a,
-	conf   *cfg
+	int *path,
+	NumericVector par,
+	ravg *run_avg,
+	conf *cfg
 );
+
+void calc_points(
+	std::vector<node> &nodes,
+	nvec *par,
+	const nvec *jump_sd,
+	const conf *cfg
+);
+
+
+
 int bi(int nid, int i, const conf *cfg);
 

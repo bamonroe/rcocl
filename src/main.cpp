@@ -6,12 +6,6 @@
 
 using namespace Rcpp;
 
-// Get index for the buffer from the node id and parameter number
-int bi(int nid, int i, const conf *cfg)
-{
-	return nid * cfg->NPARS + i;
-};
-
 //' @title Prefetch MCMC algorithm
 //' @param kernel_code The code for the kernel
 //' @param plat_num    The platform to run on
@@ -21,9 +15,10 @@ int bi(int nid, int i, const conf *cfg)
 //' @param config      A list of configuration items
 //' @param pars        The initial list of directories
 //' @param jump        The jump standard deviations
+//' @param a           The assumed jump probability
 //' @export prefetch_mcmc
 // [[Rcpp::export]]
-NumericVector prefetch_mcmc
+NumericMatrix prefetch_mcmc
 (
 	String kernel_code,
 	int plat_num,
@@ -32,7 +27,8 @@ NumericVector prefetch_mcmc
 	IntegerVector choice,
 	List config,
 	NumericVector par,
-	NumericVector jump
+	NumericVector jump,
+	double a
 )
 {
 	RNGScope scope;
@@ -57,10 +53,10 @@ NumericVector prefetch_mcmc
 		work_items - 1,
 	};
 
-	// The probability of an accept
-	double a;
-	// Default to this
-	a = 0.5;
+	// Keep track of running average of the acceptance ratio
+	ravg run_avg;
+	run_avg.ratio = 0.0;
+	run_avg.n     = 0;
 
 	// Make an array of the nodes that will be used
 	std::vector<node> nodes(cfg.POINTS1);
@@ -82,11 +78,6 @@ NumericVector prefetch_mcmc
 	}
 	// The path that was actually followed
 	int path[2];
-
-
-
-
-
 
 	// Now actually begin initializing the OpenCL stuff
 	
@@ -189,34 +180,40 @@ NumericVector prefetch_mcmc
 	// Set the array that will hold the likelihoods
 	double ll[work_items];
 	// Set the numeric vector that will hold all the samples
-	NumericVector samples((cfg.NPARS + 1) * iterations);
+	NumericMatrix samples(iterations, (cfg.NPARS + 1));
 
 	// And loop through the iterations
 	for (int iter = 0; iter < iterations ; iter++) {
 
-		Rcout << "@@main: iter" << iter << std::endl;
+		Rcout << "\n\n@@main: iter " << iter << "\ta:" << a << "\tj[0]: " << jump.at(0) << "\tratio " << run_avg.ratio / run_avg.n << std::endl;
+
 		// These both need to have finished
 		queue.finish();
 
-		//Rcout << "\npar:" << std::endl;
-		//for (int i = 0; i < cfg.POINTS ; i++)
-		//{
-		//	Rcout << "i: " << i << std::endl;
-		//	for (int j = 0; j < cfg.NPARS ; j++)
-		//	{
-		//		Rcout << "j: " << j << "\t" << par[i * cfg.NPARS + j] << std::endl;
-		//	}
-		//	Rcout << std::endl;
-		//}
-
 		// Generate the tree of nodes
-		gen_tree(show, a, &par, nodes, &jump, &cfg);
+		gen_tree(show, a, nodes, &jump, &cfg);
+		// Add the points to the par vector
+		calc_points(nodes, &par, &jump, &cfg);
+
+		if (show)
+		{
+			Rcout << "\npar:" << std::endl;
+			for (int i = 0; i < cfg.POINTS ; i++)
+			{
+				Rcout << "i: " << i << std::endl;
+				for (int j = 0; j < cfg.NPARS ; j++)
+				{
+					Rcout << "j: " << j << "\t" << par[i * cfg.NPARS + j] << std::endl;
+				}
+				Rcout << std::endl;
+			}
+		}
 
 		// Set the parameter and jump buffers 
 		queue.enqueueWriteBuffer(buffers[1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
 		queue.enqueueWriteBuffer(buffers[2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, jump.begin());
 
-		// These both need to have finished
+		// Everything needs to have been written to the GPU before the kernel is run.
 		queue.finish();
 
 		// Run the kernel
@@ -237,17 +234,16 @@ NumericVector prefetch_mcmc
 		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
 
 		// Calculate the real_path
-		calc_path(nodes, ll, path, &a, &cfg);
+		calc_path(nodes, ll, path, par, &run_avg, &cfg);
 
 		// Current and parent nodes
 		node *cn = &nodes[path[0]];
-		node *pn = &nodes[cn->parent];
 
 		// The buffer position for this node
 		int xpos = path[1] ? cn->X_j : cn->X_s;
 
 		// Save the posterior likelihood
-		samples[iter * (cfg.NPARS + 1)] = ll[path[0]];
+		samples.at(iter, 0) = ll[xpos / cfg.NPARS];
 
 		int j;
 		for (int i = 1; i < (cfg.NPARS + 1); i++)
@@ -257,13 +253,35 @@ NumericVector prefetch_mcmc
 			// for the next iteration
 			par[j]           = par[xpos + j];
 			// Save these points as the sample as well
-			samples[(iter * (cfg.NPARS + 1)) + i] = par[xpos + j];
+			samples.at(iter, i) = par[xpos + j];
+		}
+
+		// Adjust 'a' if we've had at leas 50 steps
+		if (run_avg.n == 0)
+		{
+		/*
+			a = run_avg.ratio;
+
+			if (a > (3.0 / 1024.0))
+			{
+				for (int jj = 0; jj < cfg.NPARS; jj++)
+				{
+					jump.at(jj) = jump.at(jj) * 1.07;
+				}
+
+			}
+
+			if (a < (1.0 / (1024.0)))
+			{
+				for (int jj = 0; jj < cfg.NPARS; jj++)
+				{
+					jump.at(jj) = jump.at(jj) * .9125;
+				}
+			}
+		*/
 		}
 
 	}
 
-	// We're done
-	NumericVector out(ll, &ll[work_items]);
-
-	return out;
+	return samples;
 };
