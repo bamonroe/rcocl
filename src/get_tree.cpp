@@ -130,6 +130,7 @@ void gen_tree(
 	{
 		for (int i = 0; i < cfg->POINTS1; i++)
 		{
+			Rcout << "i" << i << std::endl;
 			Rcout << "nodes.at(i).id        " << nodes.at(i).id        << std::endl;
 			Rcout << "nodes.at(i).s_point   " << nodes.at(i).s_point   << std::endl;
 			Rcout << "nodes.at(i).j_point   " << nodes.at(i).j_point   << std::endl;
@@ -163,6 +164,7 @@ void calc_path(
 	// A random number to resolve the ratio
 	double resolve;
 
+
 	// Check the acceptance probability
 	//*a = 0;
 	double lravg = 0;
@@ -170,6 +172,9 @@ void calc_path(
 	// The current node
 	int  cnode = 0;
 	node cn = nodes.at(cnode);
+	// Set default cnode
+	path[0] = cnode;
+
 	// Index of the proposed node
 	int pi, ci;
 
@@ -235,12 +240,14 @@ void calc_path(
 		path[0] = cnode;
 
 	}
+	// Record the number of jumps done
+	path[2] = i + 1;
 
 	// Running averages of acceptance ratios
 	int itot = i + 1 + run_avg->n;
 	run_avg->ratio += lravg;
 
-	if (itot > 300)
+	if (itot > 50)
 	{
 		run_avg->ratio = run_avg->ratio / itot;
 		run_avg->n = 0;

@@ -2,6 +2,7 @@
 #include <CL/opencl.hpp>
 #include "main.hpp"
 
+#define JAVG 50
 #define __CL_ENABLE_EXCEPTIONS 
 
 using namespace Rcpp;
@@ -34,7 +35,7 @@ NumericMatrix prefetch_mcmc
 	RNGScope scope;
 	int dbug = 1;
 	const int show = 0;
-	
+
 	// Number of rows in the data
 	int nrows = config["nrows"];
 	// Number of workers
@@ -77,7 +78,7 @@ NumericMatrix prefetch_mcmc
 		nodes[i].X_j        = bi(1, 0, &cfg);
 	}
 	// The path that was actually followed
-	int path[2];
+	int path[3];
 
 	// Now actually begin initializing the OpenCL stuff
 	
@@ -171,21 +172,30 @@ NumericMatrix prefetch_mcmc
 	// The regular data
 	for (int i = 0; i < dat.ncol() ; i++) 
 	{
-		j = i + 2;
+		j = i + 3;
 		queue.enqueueWriteBuffer(buffers[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
 	}
 	// The choice data
-	queue.enqueueWriteBuffer(buffers[++j], CL_FALSE, 0, sizeof(int) * nrows, choice);
+	queue.enqueueWriteBuffer(buffers[++j], CL_FALSE, 0, sizeof(int) * nrows, choice.begin());
 
 	// Set the array that will hold the likelihoods
 	double ll[work_items];
 	// Set the numeric vector that will hold all the samples
-	NumericMatrix samples(iterations, (cfg.NPARS + 1));
+	const int col_extra = 2;
+	NumericMatrix samples(iterations, (cfg.NPARS + col_extra));
+
+
+	int nj_avg[JAVG];
+	for (int i = 0; i < JAVG ; i++)
+	{
+		nj_avg[i] = 0;
+	}
+	int avg_jump = 0;
+
 
 	// And loop through the iterations
 	for (int iter = 0; iter < iterations ; iter++) {
 
-		Rcout << "\n\n@@main: iter " << iter << "\ta:" << a << "\tj[0]: " << jump.at(0) << "\tratio " << run_avg.ratio / run_avg.n << std::endl;
 
 		// These both need to have finished
 		queue.finish();
@@ -236,6 +246,16 @@ NumericMatrix prefetch_mcmc
 		// Calculate the real_path
 		calc_path(nodes, ll, path, par, &run_avg, &cfg);
 
+		// Get the jumber of jumps to calculate the running average
+		nj_avg[iter % JAVG] = path[2];
+		avg_jump = 0;
+		for (int i = 0; i < JAVG ; i++)
+		{
+			avg_jump += nj_avg[i];
+		}
+		avg_jump = avg_jump / (double)JAVG;
+
+
 		// Current and parent nodes
 		node *cn = &nodes[path[0]];
 
@@ -244,11 +264,12 @@ NumericMatrix prefetch_mcmc
 
 		// Save the posterior likelihood
 		samples.at(iter, 0) = ll[xpos / cfg.NPARS];
+		samples.at(iter, 1) = path[2];
 
 		int j;
-		for (int i = 1; i < (cfg.NPARS + 1); i++)
+		for (int i = col_extra; i < (cfg.NPARS + col_extra); i++)
 		{
-			j = i - 1;
+			j = i - col_extra;
 			// Assign the final points to the beginning of the chain
 			// for the next iteration
 			par[j]           = par[xpos + j];
@@ -259,28 +280,34 @@ NumericMatrix prefetch_mcmc
 		// Adjust 'a' if we've had at leas 50 steps
 		if (run_avg.n == 0)
 		{
-		/*
 			a = run_avg.ratio;
 
-			if (a > (3.0 / 1024.0))
+			if (a > (2.5 / cfg.POINTS))
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * 1.07;
+					jump.at(jj) = jump.at(jj) * 1.13;
 				}
 
 			}
 
-			if (a < (1.0 / (1024.0)))
+			if (a < (1.5 / cfg.POINTS))
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
 					jump.at(jj) = jump.at(jj) * .9125;
 				}
 			}
-		*/
 		}
 
+
+		Rcout << "\n\n@@main: iter " << iter 
+		<< "\ta:" << a 
+		<< " \tsd[0]: " << jump.at(0) 
+		<< " \tratio "  << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
+		<< " \tjumps "  << path[2]
+		<< " \tavg_jmp "  << avg_jump
+		<< std::endl;
 	}
 
 	return samples;
