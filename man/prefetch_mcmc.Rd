@@ -4,24 +4,10 @@
 \alias{prefetch_mcmc}
 \title{Prefetch MCMC algorithm}
 \usage{
-prefetch_mcmc(
-  kernel_code,
-  plat_num,
-  dev_num,
-  dat,
-  choice,
-  config,
-  par,
-  jump,
-  a
-)
+prefetch_mcmc(kernel_code, dat, choice, config, par, jump, a)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
-
-\item{plat_num}{The platform to run on}
-
-\item{dev_num}{The device number to run on}
 
 \item{dat}{The non-choice data}
 
@@ -32,6 +18,10 @@ prefetch_mcmc(
 \item{jump}{The jump standard deviations}
 
 \item{a}{The assumed jump probability}
+
+\item{plat_num}{The platform to run on}
+
+\item{dev_num}{The device number to run on}
 
 \item{pars}{The initial list of directories}
 }

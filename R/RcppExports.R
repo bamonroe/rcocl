@@ -12,7 +12,7 @@
 #' @param jump        The jump standard deviations
 #' @param a           The assumed jump probability
 #' @export prefetch_mcmc
-prefetch_mcmc <- function(kernel_code, plat_num, dev_num, dat, choice, config, par, jump, a) {
-    .Call('_rcocl_prefetch_mcmc', PACKAGE = 'rcocl', kernel_code, plat_num, dev_num, dat, choice, config, par, jump, a)
+prefetch_mcmc <- function(kernel_code, dat, choice, config, par, jump, a) {
+    .Call('_rcocl_prefetch_mcmc', PACKAGE = 'rcocl', kernel_code, dat, choice, config, par, jump, a)
 }
 

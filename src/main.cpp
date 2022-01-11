@@ -22,8 +22,6 @@ using namespace Rcpp;
 NumericMatrix prefetch_mcmc
 (
 	String kernel_code,
-	int plat_num,
-	int dev_num,
 	NumericMatrix dat,
 	IntegerVector choice,
 	List config,
@@ -44,8 +42,14 @@ NumericMatrix prefetch_mcmc
 	int npar = config["npar"];
 	// Number of iterations
 	int iterations = config["iterations"];
-	// Number of iterations
+	// The name of the kernel
 	std::string kernel_name = config["kernel_name"];
+	// Are we adjusting the jump_sd or not?
+	bool adj_jump = config["adjust"];
+	// The platform number
+	int plat_num = config["plat_num"];
+	// The device number
+	int dev_num = config["dev_num"];
 
 	// Some pieces need to be carried arround, so let's save them in a struct
 	conf cfg = {
@@ -278,15 +282,14 @@ NumericMatrix prefetch_mcmc
 		}
 
 		// Adjust 'a' if we've had at leas 50 steps
-		if (run_avg.n == 0)
+		if (run_avg.n == 0 && adj_jump)
 		{
 			a = run_avg.ratio;
-
 			if (a > (2.5 / cfg.POINTS))
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * 1.13;
+					jump.at(jj) = jump.at(jj) * 1.07;
 				}
 
 			}

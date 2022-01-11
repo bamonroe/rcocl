@@ -247,7 +247,7 @@ void calc_path(
 	int itot = i + 1 + run_avg->n;
 	run_avg->ratio += lravg;
 
-	if (itot > 50)
+	if (itot > 10)
 	{
 		run_avg->ratio = run_avg->ratio / itot;
 		run_avg->n = 0;
