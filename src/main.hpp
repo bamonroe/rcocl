@@ -38,6 +38,8 @@ typedef struct
 	int NPARS;
 	int POINTS;
 	int POINTS1;
+	int sd_reset_i;
+	double sd_reset_m;
 } conf;
 
 typedef struct

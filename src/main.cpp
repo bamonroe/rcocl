@@ -3,7 +3,35 @@
 #include "main.hpp"
 
 #define JAVG 50
-#define __CL_ENABLE_EXCEPTIONS 
+#define __CL_ENABLE_EXCEPTIONS
+
+void set_sd(NumericVector *jump, NumericMatrix *par, conf *cfg, int iter) {
+	double m, s, v;
+
+	for (int j = 0; j < cfg->NPARS; j++)
+	{
+		m = 0;
+		s = 0;
+		v = 0;
+		for (int i = 0; i < cfg->sd_reset_i; i++)
+		{
+			v = par->at(iter - cfg->sd_reset_i + i, j + 2);
+			m += v;
+			s += v * v;
+		}
+
+		// E(X)^2
+		m = m / (double)cfg->sd_reset_i;
+		m = m * m;
+
+		// E(X^2)
+		s = s / (double)cfg->sd_reset_i;
+
+		// Var(X) = E(X^2) - E(X)^2
+		v = sqrt(s - m);
+		jump->at(j) = v * cfg->sd_reset_m;
+	}
+};
 
 using namespace Rcpp;
 
@@ -46,6 +74,11 @@ NumericMatrix prefetch_mcmc
 	std::string kernel_name = config["kernel_name"];
 	// Are we adjusting the jump_sd or not?
 	bool adj_jump = config["adjust"];
+	// Fix a = 0.5 after this many iterations
+	int afix = config["afix"];
+	// Set the standard deviation of the parameters to their variance every
+	// this many iterations
+	NumericVector sdr  = config["sd_reset"];
 	// The platform number
 	int plat_num = config["plat_num"];
 	// The device number
@@ -56,6 +89,8 @@ NumericMatrix prefetch_mcmc
 		npar,
 		work_items,
 		work_items - 1,
+		(int)sdr[0],
+		sdr[1],
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -84,9 +119,9 @@ NumericMatrix prefetch_mcmc
 	// The path that was actually followed
 	int path[3];
 
+
+
 	// Now actually begin initializing the OpenCL stuff
-	
-	
 	// Get all platforms (drivers)
 	std::vector<cl::Platform> all_platforms;
 	cl::Platform::get(&all_platforms);
@@ -127,14 +162,14 @@ NumericMatrix prefetch_mcmc
 
 	// Need to have a program built in the context
 	cl::Program program(context, sources);
-	if (program.build({default_device}) != CL_SUCCESS) 
+	if (program.build({default_device}) != CL_SUCCESS)
 	{
 		Rcout << "Error building: " << program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(default_device) << std::endl;
 		exit(1);
 	}
 
 	// From here down is problem specific
-	// How many buffers 
+	// How many buffers
 	int n_buffers = 0;
 
 	// The output vector
@@ -153,15 +188,15 @@ NumericMatrix prefetch_mcmc
 
 	// Initialize the buffers, j will keep track of the full index
 	int j = -1;
-	
+
 	// Add the likelihood column (results / output vector)
 	buffers[++j] = cl::Buffer(context, CL_MEM_WRITE_ONLY, sizeof(double) * work_items);
-	// Add column for parameters 
+	// Add column for parameters
 	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * work_items);
 	// Add column for jump standard deviations
 	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * work_items);
 	// Add the Dat vectors
-	for (int i = 0; i < dat.ncol(); i++) 
+	for (int i = 0; i < dat.ncol(); i++)
 	{
 		buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * nrows);
 	}
@@ -174,7 +209,7 @@ NumericMatrix prefetch_mcmc
 
 	// Copy over some of the data
 	// The regular data
-	for (int i = 0; i < dat.ncol() ; i++) 
+	for (int i = 0; i < dat.ncol() ; i++)
 	{
 		j = i + 3;
 		queue.enqueueWriteBuffer(buffers[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
@@ -196,10 +231,18 @@ NumericMatrix prefetch_mcmc
 	}
 	int avg_jump = 0;
 
+	// The adjust jump bounds
+	double adj_bounds[2] = {
+		(1.5 / (double)cfg.POINTS),
+		(3.0 / (double)cfg.POINTS)
+	};
+
+	queue.finish();
+	Rcout << "@@main: Staring iterations" << std::endl;
 
 	// And loop through the iterations
 	for (int iter = 0; iter < iterations ; iter++) {
-
+	dbug = 0;
 
 		// These both need to have finished
 		queue.finish();
@@ -223,16 +266,16 @@ NumericMatrix prefetch_mcmc
 			}
 		}
 
-		// Set the parameter and jump buffers 
-		queue.enqueueWriteBuffer(buffers[1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
-		queue.enqueueWriteBuffer(buffers[2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * work_items, jump.begin());
+		// Set the parameter and jump buffers
+		queue.enqueueWriteBuffer(buffers[1], CL_TRUE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
+		queue.enqueueWriteBuffer(buffers[2], CL_TRUE, 0, sizeof(double) * cfg.NPARS * work_items, jump.begin());
 
 		// Everything needs to have been written to the GPU before the kernel is run.
 		queue.finish();
 
 		// Run the kernel
 		cl::Kernel kern = cl::Kernel(program, kernel_name.c_str());
-		for (int i = 0; i < buffers.size() ; i++) 
+		for (int i = 0; i < buffers.size() ; i++)
 		{
 			kern.setArg(i, buffers[i]);
 		}
@@ -259,7 +302,6 @@ NumericMatrix prefetch_mcmc
 		}
 		avg_jump = avg_jump / (double)JAVG;
 
-
 		// Current and parent nodes
 		node *cn = &nodes[path[0]];
 
@@ -280,35 +322,47 @@ NumericMatrix prefetch_mcmc
 			// Save these points as the sample as well
 			samples.at(iter, i) = par[xpos + j];
 		}
-
 		// Adjust 'a' if we've had at leas 50 steps
 		if (run_avg.n == 0 && adj_jump)
 		{
-			a = run_avg.ratio;
-			if (a > (2.5 / cfg.POINTS))
+			if (run_avg.ratio > adj_bounds[1])
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * 1.07;
+					jump.at(jj) = jump.at(jj) * 1.017139;
 				}
-
 			}
-
-			if (a < (1.5 / cfg.POINTS))
+			if (run_avg.ratio < adj_bounds[0])
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * .9125;
+					jump.at(jj) = jump.at(jj) * .97319;
 				}
+			}
+			if (iter < afix)
+			{
+				a = run_avg.ratio;
 			}
 		}
 
+		// This is to remove what I suspect might be an over-estimation of variance
+		if (iter >= afix)
+		{
+			a = 0.5;
+			adj_bounds[0] = 0.1;
+			adj_bounds[1] = 0.4;
+		}
 
-		Rcout << "\n\n@@main: iter " << iter 
-		<< "\ta:" << a 
-		<< " \tsd[0]: " << jump.at(0) 
-		<< " \tratio "  << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
-		<< " \tjumps "  << path[2]
+		if (iter % cfg.sd_reset_i == 0 && iter > 0)
+		{
+			set_sd(&jump, &samples, &cfg, iter);
+		}
+
+		Rcout << "@@main: iter " << iter
+		<< "\ta:" << a
+		<< " \tsd[0]: " << jump.at(0)
+		<< "  \tratio "  << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
+		<< "  \tjumps "  << path[2]
 		<< " \tavg_jmp "  << avg_jump
 		<< std::endl;
 	}

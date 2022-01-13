@@ -194,28 +194,17 @@ void calc_path(
 		ll_stay = ll[ci];
 		ll_jump = ll[pi];
 
-		// Rcout << "\ncnode = "        << cnode   << std::endl;
-		// Rcout << "pi: "             << pi      << std::endl;
-		// Rcout << "ci: "             << ci      << std::endl;
-		// Rcout << "ll[proposed] = "  << ll_jump << std::endl;
-		// Rcout << "ll[current] = "   << ll_stay << std::endl;
-
 		// Calculate the ratio
 		ratio = exp(ll_jump - ll_stay);
 		// Bound it to [0, 1]
 		ratio  = fmin(1.0, ratio);
 
 		lravg += ratio;
-		// Rcout << "ratio = "  << ratio   << std::endl;
-		// Rcout << "resove = " << resolve << std::endl;
-		// Rcout << "X_j " << cn.X_j << std::endl;
-		// Rcout << "X_s " << cn.X_s << std::endl;
 
 		// Check if jumping or staying
 		if (ratio > resolve)
 		{
 			path[1] = 1;
-			// Rcout << "jumping from " << cnode << " to " << cn.child_j << std::endl;
 			// If there is no child to this node, break
 			if (cn.child_j == -1) {
 				break;
@@ -227,7 +216,6 @@ void calc_path(
 		else
 		{
 			path[1] = 0;
-			// Rcout << "staying from " << cnode << " to " << cn.child_s << std::endl;
 			if (cn.child_s == -1) {
 				break;
 			}
@@ -236,9 +224,7 @@ void calc_path(
 			cn = nodes.at(cnode);
 			// If there is no child to this node, break
 		}
-
 		path[0] = cnode;
-
 	}
 	// Record the number of jumps done
 	path[2] = i + 1;
@@ -247,7 +233,7 @@ void calc_path(
 	int itot = i + 1 + run_avg->n;
 	run_avg->ratio += lravg;
 
-	if (itot > 10)
+	if (itot > 100)
 	{
 		run_avg->ratio = run_avg->ratio / itot;
 		run_avg->n = 0;
