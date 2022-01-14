@@ -69,7 +69,17 @@ NumericMatrix prefetch_mcmc
 	// Number of parameters
 	int npar = config["npar"];
 	// Number of iterations
-	int iterations = config["iterations"];
+	int draws = config["draws"];
+	// Number of iterations
+	int keep_every = config["keep_every"];
+
+	keepiter kiter = {
+		keep_every,
+		draws,
+		0,
+		0,
+	};
+
 	// The name of the kernel
 	std::string kernel_name = config["kernel_name"];
 	// Are we adjusting the jump_sd or not?
@@ -220,9 +230,8 @@ NumericMatrix prefetch_mcmc
 	// Set the array that will hold the likelihoods
 	double ll[work_items];
 	// Set the numeric vector that will hold all the samples
-	const int col_extra = 2;
-	NumericMatrix samples(iterations, (cfg.NPARS + col_extra));
-
+	const int col_extra = 1;
+	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
 	int nj_avg[JAVG];
 	for (int i = 0; i < JAVG ; i++)
@@ -233,20 +242,24 @@ NumericMatrix prefetch_mcmc
 
 	// The adjust jump bounds
 	double adj_bounds[2] = {
-		(1.5 / (double)cfg.POINTS),
-		(3.0 / (double)cfg.POINTS)
+		(3.0 / (double)cfg.POINTS),
+		(5.0 / (double)cfg.POINTS)
 	};
 
-	queue.finish();
 	Rcout << "@@main: Staring iterations" << std::endl;
 
+	// Keep track of the number of draws that have been completed.
+	int draws_completed = 0;
+	// Keep track of the number of full iterations as well. May be useful as a diagnostic
+	int iter = -1;
 	// And loop through the iterations
-	for (int iter = 0; iter < iterations ; iter++) {
-	dbug = 0;
-
-		// These both need to have finished
+	while (kiter.row < draws)
+	{
+		dbug = 0;
+		// Incrememnt iterations for whenever it may be needed
+		iter++;
+		// Everything up to here needs to have finished
 		queue.finish();
-
 		// Generate the tree of nodes
 		gen_tree(show, a, nodes, &jump, &cfg);
 		// Add the points to the par vector
@@ -291,7 +304,7 @@ NumericMatrix prefetch_mcmc
 		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
 
 		// Calculate the real_path
-		calc_path(nodes, ll, path, par, &run_avg, &cfg);
+		calc_path(nodes, ll, path, &par, &run_avg, &cfg, &samples, kiter);
 
 		// Get the jumber of jumps to calculate the running average
 		nj_avg[iter % JAVG] = path[2];
@@ -302,26 +315,18 @@ NumericMatrix prefetch_mcmc
 		}
 		avg_jump = avg_jump / (double)JAVG;
 
-		// Current and parent nodes
+		// Current node
 		node *cn = &nodes[path[0]];
 
 		// The buffer position for this node
 		int xpos = path[1] ? cn->X_j : cn->X_s;
-
-		// Save the posterior likelihood
-		samples.at(iter, 0) = ll[xpos / cfg.NPARS];
-		samples.at(iter, 1) = path[2];
-
-		int j;
-		for (int i = col_extra; i < (cfg.NPARS + col_extra); i++)
+		// Assign the final points to the beginning of the chain
+		// for the next iteration
+		for (int i = 0; i < cfg.NPARS; i++)
 		{
-			j = i - col_extra;
-			// Assign the final points to the beginning of the chain
-			// for the next iteration
-			par[j]           = par[xpos + j];
-			// Save these points as the sample as well
-			samples.at(iter, i) = par[xpos + j];
+			par[i] = par[xpos + i];
 		}
+
 		// Adjust 'a' if we've had at leas 50 steps
 		if (run_avg.n == 0 && adj_jump)
 		{
@@ -329,14 +334,14 @@ NumericMatrix prefetch_mcmc
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * 1.017139;
+					jump.at(jj) = jump.at(jj) * 1.037139;
 				}
 			}
 			if (run_avg.ratio < adj_bounds[0])
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * .97319;
+					jump.at(jj) = jump.at(jj) * .96319;
 				}
 			}
 			if (iter < afix)
@@ -359,11 +364,13 @@ NumericMatrix prefetch_mcmc
 		}
 
 		Rcout << "@@main: iter " << iter
-		<< "\ta:" << a
-		<< " \tsd[0]: " << jump.at(0)
-		<< "  \tratio "  << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
-		<< "  \tjumps "  << path[2]
-		<< " \tavg_jmp "  << avg_jump
+		<< "\ta:"             << a
+		<< " \tsd[0]: "       << jump.at(0)
+		<< "  \tratio "       << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
+		<< "  \tjumps "       << path[2]
+		<< " \tavg_jmp "      << avg_jump
+		<< " \tkiter.row "    << kiter.row
+		<< " \tkiter.count "  << kiter.count
 		<< std::endl;
 	}
 

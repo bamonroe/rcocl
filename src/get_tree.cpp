@@ -154,16 +154,17 @@ void calc_path(
 	std::vector<node> &nodes,
 	double *ll,
 	int *path,
-	NumericVector par,
+	NumericVector *par,
 	ravg *run_avg,
-	conf *cfg
+	conf *cfg,
+	NumericMatrix *out,
+	keepiter &kiter
 )
 {
 	// The ratio of this step
 	double ratio;
 	// A random number to resolve the ratio
 	double resolve;
-
 
 	// Check the acceptance probability
 	//*a = 0;
@@ -174,9 +175,11 @@ void calc_path(
 	node cn = nodes.at(cnode);
 	// Set default cnode
 	path[0] = cnode;
+	path[1] = 0;
 
 	// Index of the proposed node
 	int pi, ci;
+	int xpos;
 
 	double ll_stay, ll_jump;
 
@@ -193,6 +196,21 @@ void calc_path(
 
 		ll_stay = ll[ci];
 		ll_jump = ll[pi];
+
+		// Save the posterior likelihood
+		kiter.count++;
+		if (kiter.count == kiter.every && kiter.row < kiter.draws)
+		{
+			xpos = path[1] ? cn.X_j : cn.X_s;
+			kiter.count = 0;
+			out->at(kiter.row, 0) = ll[ci];
+			for (int j = 0; j < cfg->NPARS; j++)
+			{
+				//out->at(kiter.row, j + 1) = par->at(xpos + j);
+				out->at(kiter.row, j + 1) = par->at(cn.X_s + j);
+			}
+			kiter.row++;
+		}
 
 		// Calculate the ratio
 		ratio = exp(ll_jump - ll_stay);
@@ -225,6 +243,9 @@ void calc_path(
 			// If there is no child to this node, break
 		}
 		path[0] = cnode;
+
+
+
 	}
 	// Record the number of jumps done
 	path[2] = i + 1;
@@ -233,7 +254,7 @@ void calc_path(
 	int itot = i + 1 + run_avg->n;
 	run_avg->ratio += lravg;
 
-	if (itot > 100)
+	if (itot > 10)
 	{
 		run_avg->ratio = run_avg->ratio / itot;
 		run_avg->n = 0;

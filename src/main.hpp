@@ -48,6 +48,13 @@ typedef struct
 	int n;
 } ravg;
 
+typedef struct
+{
+	int every;
+	int draws;
+	int count;
+	int row;
+} keepiter;
 
 void gen_tree(
 	const int show,
@@ -61,9 +68,11 @@ void calc_path(
 	std::vector<node> &nodes,
 	double *ll,
 	int *path,
-	NumericVector par,
+	NumericVector *par,
 	ravg *run_avg,
-	conf *cfg
+	conf *cfg,
+	NumericMatrix *out,
+	keepiter &kiter
 );
 
 void calc_points(
