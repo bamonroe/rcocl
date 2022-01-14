@@ -154,10 +154,10 @@ void calc_path(
 	std::vector<node> &nodes,
 	double *ll,
 	int *path,
-	NumericVector *par,
+	nvec *par,
 	ravg *run_avg,
 	conf *cfg,
-	NumericMatrix *out,
+	nmat *out,
 	keepiter &kiter
 )
 {

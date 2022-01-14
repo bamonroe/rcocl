@@ -1,4 +1,5 @@
 #include <Rcpp.h>
+#include <CL/opencl.hpp>
 using namespace Rcpp;
 
 typedef NumericVector nvec;
@@ -18,7 +19,7 @@ typedef NumericMatrix nmat;
 // @var X_j the point in the vector of parameters of the jump point
 // @var path_s Has the path of "stay" been traversed when generating parameters
 // @var path_j Has the path of "jump" been traversed when generating parameters
-typedef struct
+struct node
 {
 	int id;
 	int s_point;
@@ -31,30 +32,48 @@ typedef struct
 	double jump;
 	int X_s;
 	int X_j;
-} node;
+};
 
-typedef struct
+struct conf
 {
 	int NPARS;
 	int POINTS;
 	int POINTS1;
 	int sd_reset_i;
 	double sd_reset_m;
-} conf;
+};
 
-typedef struct
+struct ravg
 {
 	double ratio;
 	int n;
-} ravg;
+};
 
-typedef struct
+struct keepiter
 {
 	int every;
 	int draws;
 	int count;
 	int row;
-} keepiter;
+};
+
+struct ocl_pairs
+{
+	int pnum;
+	std::vector<int> dnum;
+};
+
+struct clstuff
+{
+	std::vector<ocl_pairs> pairs;
+	std::vector<cl::Platform> platforms;
+	std::vector<std::vector<cl::Device>> all_devs;
+	std::vector<cl::Device *> devices;
+	std::vector<cl::Context> contexts;
+	cl::Program::Sources sources;
+	std::vector<cl::Program> programs;
+
+};
 
 void gen_tree(
 	const int show,
@@ -83,6 +102,20 @@ void calc_points(
 );
 
 
+int bi(
+	int nid,
+	int i,
+	const conf *cfg
+);
 
-int bi(int nid, int i, const conf *cfg);
+void devlist(
+	const List &dev,
+	clstuff &ocl
+);
 
+void ocl_init(
+	List &dev,
+	clstuff &ocl
+
+
+);

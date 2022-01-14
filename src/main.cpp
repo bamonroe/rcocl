@@ -94,6 +94,10 @@ NumericMatrix prefetch_mcmc
 	// The device number
 	int dev_num = config["dev_num"];
 
+	// The device number
+	List dlist = config["dlist"];
+
+
 	// Some pieces need to be carried arround, so let's save them in a struct
 	conf cfg = {
 		npar,
@@ -133,6 +137,9 @@ NumericMatrix prefetch_mcmc
 
 	// Now actually begin initializing the OpenCL stuff
 	// Get all platforms (drivers)
+	clstuff ocl;
+	ocl_init(dlist, ocl);
+
 	std::vector<cl::Platform> all_platforms;
 	cl::Platform::get(&all_platforms);
 
@@ -358,9 +365,9 @@ NumericMatrix prefetch_mcmc
 			adj_bounds[1] = 0.4;
 		}
 
-		if (iter % cfg.sd_reset_i == 0 && iter > 0)
+		if (kiter.row % cfg.sd_reset_i == 0 && iter > 0)
 		{
-			set_sd(&jump, &samples, &cfg, iter);
+			set_sd(&jump, &samples, &cfg, kiter.row);
 		}
 
 		Rcout << "@@main: iter " << iter
