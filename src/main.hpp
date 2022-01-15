@@ -57,24 +57,6 @@ struct keepiter
 	int row;
 };
 
-struct ocl_pairs
-{
-	int pnum;
-	std::vector<int> dnum;
-};
-
-struct clstuff
-{
-	std::vector<ocl_pairs> pairs;
-	std::vector<cl::Platform> platforms;
-	std::vector<std::vector<cl::Device>> all_devs;
-	std::vector<cl::Device *> devices;
-	std::vector<cl::Context> contexts;
-	cl::Program::Sources sources;
-	std::vector<cl::Program> programs;
-
-};
-
 void gen_tree(
 	const int show,
 	const double a,
@@ -106,16 +88,4 @@ int bi(
 	int nid,
 	int i,
 	const conf *cfg
-);
-
-void devlist(
-	const List &dev,
-	clstuff &ocl
-);
-
-void ocl_init(
-	List &dev,
-	clstuff &ocl
-
-
 );

@@ -1,9 +1,12 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
 #include "main.hpp"
+#include "clsetup.cpp"
 
 #define JAVG 50
 #define __CL_ENABLE_EXCEPTIONS
+
+typedef std::vector<cl::Buffer> bvec;
 
 void set_sd(NumericVector *jump, NumericMatrix *par, conf *cfg, int iter) {
 	double m, s, v;
@@ -133,57 +136,9 @@ NumericMatrix prefetch_mcmc
 	// The path that was actually followed
 	int path[3];
 
-
-
 	// Now actually begin initializing the OpenCL stuff
 	// Get all platforms (drivers)
-	clstuff ocl;
-	ocl_init(dlist, ocl);
-
-	std::vector<cl::Platform> all_platforms;
-	cl::Platform::get(&all_platforms);
-
-	if (all_platforms.size() == 0)
-	{
-		Rcout <<" No platforms found. Check OpenCL installation!" << std::endl;
-		exit(1);
-	}
-
-	cl::Platform default_platform = all_platforms[plat_num];
-	Rcout << "Using platform: "<< default_platform.getInfo<CL_PLATFORM_NAME>() << std::endl;
-
-	//  Get default device (CPUs, GPUs) of the default platform
-	std::vector<cl::Device> all_devices;
-	default_platform.getDevices(CL_DEVICE_TYPE_ALL, &all_devices);
-	if (all_devices.size() == 0)
-	{
-		Rcout <<" No devices found. Check OpenCL installation!" << std::endl;
-		exit(1);
-	}
-
-	// uUe device[1] because that's a GPU; device[0] is the CPU
-	cl::Device default_device = all_devices[dev_num];
-	Rcout << "Using device: "<< default_device.getInfo<CL_DEVICE_NAME>() <<"\n";
-
-
-	// A context is like a "runtime link" to the device and platform;
-	// i.e. communication is possible
-	cl::Context context({default_device});
-
-	// create the program that we want to execute on the device
-	cl::Program::Sources sources;
-
-	// Add the kernel code to the sources
-	std::string _k = kernel_code.get_cstring();
-    sources.push_back({_k.c_str(), _k.length()});
-
-	// Need to have a program built in the context
-	cl::Program program(context, sources);
-	if (program.build({default_device}) != CL_SUCCESS)
-	{
-		Rcout << "Error building: " << program.getBuildInfo<CL_PROGRAM_BUILD_LOG>(default_device) << std::endl;
-		exit(1);
-	}
+	OclHandler ocl(dlist, kernel_code);
 
 	// From here down is problem specific
 	// How many buffers
@@ -201,38 +156,41 @@ NumericMatrix prefetch_mcmc
 	n_buffers += 1;
 
 	// Declare the array of buffers
-	std::vector<cl::Buffer> buffers(n_buffers);
+	bvec buff(n_buffers);
+	std::vector<bvec> buffers(ocl.ndev);
 
 	// Initialize the buffers, j will keep track of the full index
-	int j = -1;
+	int j;
 
-	// Add the likelihood column (results / output vector)
-	buffers[++j] = cl::Buffer(context, CL_MEM_WRITE_ONLY, sizeof(double) * work_items);
-	// Add column for parameters
-	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * work_items);
-	// Add column for jump standard deviations
-	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * work_items);
-	// Add the Dat vectors
-	for (int i = 0; i < dat.ncol(); i++)
+	for (int d = 0; d < ocl.ndev; d++)
 	{
-		buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(double) * nrows);
+		j = -1;
+		// Add the likelihood column (results / output vector)
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
+		// Add column for parameters
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
+		// Add column for jump standard deviations
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
+		// Add the Dat vectors
+		for (int i = 0; i < dat.ncol(); i++)
+		{
+			buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * nrows);
+		}
+		// Add the choice column
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(int) * nrows);
+		// Add this set of buffers to this device
+		buffers.push_back(buff);
+
+		// Copy over some of the data
+		// The regular data
+		for (int i = 0; i < dat.ncol() ; i++)
+		{
+			j = i + 3;
+			ocl.queues[d].enqueueWriteBuffer(buff[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
+		}
+		// The choice data
+		ocl.queues[d].enqueueWriteBuffer(buff[++j], CL_FALSE, 0, sizeof(int) * nrows, choice.begin());
 	}
-	// Add the choice column
-	buffers[++j] = cl::Buffer(context, CL_MEM_READ_ONLY, sizeof(int) * nrows);
-
-	// Create a queue (a queue of commands that the GPU will execute)
-	cl::CommandQueue queue(context, default_device);
-
-
-	// Copy over some of the data
-	// The regular data
-	for (int i = 0; i < dat.ncol() ; i++)
-	{
-		j = i + 3;
-		queue.enqueueWriteBuffer(buffers[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
-	}
-	// The choice data
-	queue.enqueueWriteBuffer(buffers[++j], CL_FALSE, 0, sizeof(int) * nrows, choice.begin());
 
 	// Set the array that will hold the likelihoods
 	double ll[work_items];
@@ -266,25 +224,12 @@ NumericMatrix prefetch_mcmc
 		// Incrememnt iterations for whenever it may be needed
 		iter++;
 		// Everything up to here needs to have finished
+		ocl.queues.
 		queue.finish();
 		// Generate the tree of nodes
 		gen_tree(show, a, nodes, &jump, &cfg);
 		// Add the points to the par vector
 		calc_points(nodes, &par, &jump, &cfg);
-
-		if (show)
-		{
-			Rcout << "\npar:" << std::endl;
-			for (int i = 0; i < cfg.POINTS ; i++)
-			{
-				Rcout << "i: " << i << std::endl;
-				for (int j = 0; j < cfg.NPARS ; j++)
-				{
-					Rcout << "j: " << j << "\t" << par[i * cfg.NPARS + j] << std::endl;
-				}
-				Rcout << std::endl;
-			}
-		}
 
 		// Set the parameter and jump buffers
 		queue.enqueueWriteBuffer(buffers[1], CL_TRUE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
