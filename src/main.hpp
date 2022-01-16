@@ -94,6 +94,7 @@ public:
 		// A struct to hold the info per-platform
 		ocl_pairs pair;
 
+		pairs = std::vector<ocl_pairs>(dev.length());
 
 		for (int i = 0; i < (int)dev.length(); i++)
 		{
@@ -105,7 +106,11 @@ public:
 			// Get the number of wokers for each device
 			pair.work_items.push_back(plat["work_items"]);
 			// Add to vector
-			pairs.push_back(pair);
+			pairs[i] = pair;
+
+			pair.dnum.clear();
+			pair.work_items.clear();
+
 		}
 		// Add the kernel code to the sources
 		std::string kcode = code.get_cstring();
@@ -119,8 +124,7 @@ public:
 		}
 
 		// Initialize the all devs vector size
-		all_devs = std::vector<std::vector<cl::Device>>(platforms.size());
-
+		all_devs = std::vector<std::vector<cl::Device>>(pairs.size());
 		// Initialize the total work items to 0
 		totalwi = 0;
 
@@ -130,6 +134,7 @@ public:
 			// Pointer to the i'th platform we care about
 			cl::Platform *plat = &platforms[pairs[i].pnum];
 			plat->getDevices(CL_DEVICE_TYPE_ALL, &all_devs[i]);
+
 			// Every device passed as this list should exist, it's an error if it doesn't
 			if (all_devs[i].size() == 0)
 			{
@@ -139,6 +144,7 @@ public:
 				<< std::endl;
 				exit(1);
 			}
+
 			// Get the pointers to the devices we'll actually use
 			// And creat individual contexts with them
 			int n, k, w;
@@ -181,7 +187,6 @@ public:
 		// Wrapping up
 		// How many devices do we have?
 		ndev = devices.size();
-
 		// Make the vector of kernsl
 		kernels = std::vector<cl::Kernel>(ndev);
 	}

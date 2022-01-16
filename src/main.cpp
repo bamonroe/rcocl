@@ -3,7 +3,7 @@
 #include "main.hpp"
 #include <unistd.h>
 
-#define JAVG 50
+#define JAVG 100
 #define __CL_ENABLE_EXCEPTIONS
 
 typedef std::vector<cl::Buffer> bvec;
@@ -81,6 +81,8 @@ NumericMatrix prefetch_mcmc
 		0,
 		0,
 	};
+
+	NumericVector adj_bounds = config["adj_bounds"];
 
 	// The name of the kernel
 	std::string kernel_name = config["kernel_name"];
@@ -172,6 +174,13 @@ NumericMatrix prefetch_mcmc
 		ocl.queues[d].enqueueWriteBuffer(buff[++j], CL_FALSE, 0, sizeof(int) * nrows, choice.begin());
 	}
 
+	// Everything up to here needs to have finished
+	for (int i = 0; i < ocl.ndev; i++)
+	{
+		ocl.queues[i].finish();
+	}
+
+
 	// Set the array that will hold the likelihoods
 	Dvec ll(&ocl, 1);
 	Dvec par(&ocl, cfg.NPARS);
@@ -196,12 +205,6 @@ NumericMatrix prefetch_mcmc
 	}
 	int avg_jump = 0;
 
-	// The adjust jump bounds
-	double adj_bounds[2] = {
-		(1.0 / (double)cfg.POINTS),
-		(3.0 / (double)cfg.POINTS)
-	};
-
 	Rcout << "@@main: Staring iterations" << std::endl;
 
 	// Keep track of the number of draws that have been completed.
@@ -218,12 +221,6 @@ NumericMatrix prefetch_mcmc
 		dbug = 0;
 		// Incrememnt iterations for whenever it may be needed
 		iter++;
-		// Everything up to here needs to have finished
-
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			ocl.queues[i].finish();
-		}
 		// Generate the tree of nodes
 		gen_tree(show, a, nodes, &jump, &cfg);
 		// Add the points to the par vector
@@ -233,15 +230,10 @@ NumericMatrix prefetch_mcmc
 		for (int i = 0; i < ocl.ndev; i++)
 		{
 			v = par.getv(i);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_TRUE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_TRUE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], jump.begin());
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v);
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], jump.begin());
 		}
 
-		// Everything needs to have been written to the GPU before the kernel is run.
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			ocl.queues[i].finish();
-		}
 
 		for (int i = 0; i < ocl.ndev; i++)
 		{
@@ -257,13 +249,6 @@ NumericMatrix prefetch_mcmc
 				cl::NullRange);
 		}
 
-
-		// Kernel needs to have finished
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			ocl.queues[i].finish();
-		}
-
 		// Read result from GPU to here - blocking
 		for (int i = 0; i < ocl.ndev; i++)
 		{
@@ -272,6 +257,12 @@ NumericMatrix prefetch_mcmc
 				0,
 				sizeof(double) * ocl.work_items[i],
 				ll.getv(i));
+		}
+
+		// Kernel needs to have finished
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			ocl.queues[i].finish();
 		}
 
 		// Calculate the real_path
@@ -323,14 +314,6 @@ NumericMatrix prefetch_mcmc
 			{
 				a = run_avg.ratio;
 			}
-		}
-
-		// This is to remove what I suspect might be an over-estimation of variance
-		if (iter >= afix)
-		{
-			a = 0.5;
-			adj_bounds[0] = 0.1;
-			adj_bounds[1] = 0.4;
 		}
 
 		if (kiter.row % cfg.sd_reset_i == 0 && iter > 0)
