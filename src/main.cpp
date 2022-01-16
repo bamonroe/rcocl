@@ -247,7 +247,7 @@ NumericMatrix prefetch_mcmc
 		{
 			// Run the kernel
 			ocl.kernels[i] = cl::Kernel(ocl.programs[i], kernel_name.c_str());
-			for (int j = 0; j < buffers.size() ; j++)
+			for (int j = 0; j < buffers[i].size() ; j++)
 			{
 				ocl.kernels[i].setArg(j, buffers[i][j]);
 			}
@@ -256,6 +256,7 @@ NumericMatrix prefetch_mcmc
 				cl::NDRange(ocl.work_items[i]),
 				cl::NullRange);
 		}
+
 
 		// Kernel needs to have finished
 		for (int i = 0; i < ocl.ndev; i++)
@@ -272,18 +273,6 @@ NumericMatrix prefetch_mcmc
 				sizeof(double) * ocl.work_items[i],
 				ll.getv(i));
 		}
-
-
-		sleep(2);
-
-		v = ll.getv(0);
-		for (int i = 0; i < cfg.POINTS; i++)
-		{
-		//	Rcout << *v << std::endl;
-		}
-
-		sleep(2);
-
 
 		// Calculate the real_path
 		calc_path(nodes, ll, par, path, &run_avg, &cfg, &samples, kiter);
@@ -358,7 +347,6 @@ NumericMatrix prefetch_mcmc
 		<< " \tkiter.row "    << kiter.row
 		<< " \tkiter.count "  << kiter.count
 		<< std::endl;
-	Rcout << "@@main dbug:" << dbug++ << std::endl;
 	}
 
 	return samples;
