@@ -57,6 +57,191 @@ struct keepiter
 	int row;
 };
 
+struct ocl_pairs
+{
+	int pnum;
+	std::vector<int> dnum;
+	std::vector<int> work_items;
+};
+
+class OclHandler {
+
+private:
+	std::vector<ocl_pairs>               pairs;
+	std::vector<cl::Platform>            platforms;
+	std::vector<std::vector<cl::Device>> all_devs;
+	std::vector<cl::Device*>             devices;
+	cl::Program::Sources                 sources;
+	std::vector<std::vector<cl::Buffer>> buffers;
+
+public:
+	std::vector<cl::Context>             contexts;
+	std::vector<cl::CommandQueue>        queues;
+	std::vector<int>                     work_items;
+	int                                  ndev;
+	int                                  totalwi;
+	std::vector<cl::Program>             programs;
+	std::vector<cl::Kernel>              kernels;
+	OclHandler(List &dev, String &code)
+	{
+		int dbug = 0;
+		// The current platform
+		List plat;
+		// The platform number
+		int pnum;
+		// The vector of device numbers for this platform
+		std::vector<int> dnum;
+		// A struct to hold the info per-platform
+		ocl_pairs pair;
+
+
+		for (int i = 0; i < (int)dev.length(); i++)
+		{
+			plat = dev[i];
+			// Get the platform number
+			pair.pnum = plat["plat_num"];
+			// Get the vector of devices
+			pair.dnum.push_back(plat["dev_num"]);
+			// Get the number of wokers for each device
+			pair.work_items.push_back(plat["work_items"]);
+			// Add to vector
+			pairs.push_back(pair);
+		}
+		// Add the kernel code to the sources
+		std::string kcode = code.get_cstring();
+		sources.push_back({kcode.c_str(), kcode.length()});
+		// Get all platforms (drivers)
+		cl::Platform::get(&platforms);
+		if (platforms.size() == 0)
+		{
+			Rcout <<" No platforms found. Check OpenCL installation!" << std::endl;
+			exit(1);
+		}
+
+		// Initialize the all devs vector size
+		all_devs = std::vector<std::vector<cl::Device>>(platforms.size());
+
+		// Initialize the total work items to 0
+		totalwi = 0;
+
+		// Loop through all the Device pairs
+		for (int i = 0; i < (int)pairs.size(); i++)
+		{
+			// Pointer to the i'th platform we care about
+			cl::Platform *plat = &platforms[pairs[i].pnum];
+			plat->getDevices(CL_DEVICE_TYPE_ALL, &all_devs[i]);
+			// Every device passed as this list should exist, it's an error if it doesn't
+			if (all_devs[i].size() == 0)
+			{
+				Rcout << "No devices found for platform "
+				<< pairs[i].pnum
+				<< ". Check OpenCL installation!"
+				<< std::endl;
+				exit(1);
+			}
+			// Get the pointers to the devices we'll actually use
+			// And creat individual contexts with them
+			int n, k, w;
+			for (int j = 0; j < (int)pairs[i].dnum.size(); j++)
+			{
+				// Get the device number for this platform
+				k = pairs[i].dnum[j];
+				// Get the number of work items for this device
+				w = pairs[i].work_items[j];
+				// Add this to the device specific vector
+				work_items.push_back(w);
+				// And add to the total work item count
+				totalwi += w;
+				// Hanging on to the pointers
+				devices.push_back(&all_devs[i][k]);
+				// How big is this list now?
+				n = devices.size() - 1;
+				// The individual contexts
+				contexts.push_back(
+					cl::Context({*devices[n]})
+				);
+				// Compile the program
+				programs.push_back(
+					cl::Program(
+						contexts[n],
+						sources)
+				);
+				if (programs[n].build() != CL_SUCCESS)
+				{
+					Rcout << "Error building for platform " << i << " device " << k << std::endl;
+					exit(1);
+				}
+				// Make the queue for this device
+				queues.push_back(
+					cl::CommandQueue(contexts[n], *devices[n])
+				);
+			}
+		}
+
+		// Wrapping up
+		// How many devices do we have?
+		ndev = devices.size();
+
+		// Make the vector of kernsl
+		kernels = std::vector<cl::Kernel>(ndev);
+	}
+};
+
+class Dvec
+{
+	// The vector of vectors that will hold the actual values
+	std::vector<std::vector<double>> val;
+	// Keep track of the handler
+	const OclHandler *ocl;
+	// The multiplier. Basically 1 for the log-posterior, and NPARS for the
+	// paramters
+	int m;
+
+	public:
+		Dvec(const OclHandler *ocl_in, int mult)
+		{
+			// keep track of the pointer and multiplier
+			ocl = ocl_in;
+			m = mult;
+			// Initialize 'val'
+			for (int i = 0; i < ocl->ndev; i++)
+			{
+				val.push_back(std::vector<double>(m * ocl->work_items[i]));
+			}
+		}
+		// Get the pointer the position in the correct vector that corresponds
+		// to work item 'wi'
+		double *geti(int wi)
+		{
+			int w = 0, i;
+			// Loop over the different devices
+			for (i = 0; i < ocl->ndev; i++)
+			{
+				// Accumulate the number of work items for each device
+				w += ocl->work_items[i];
+				// If the work item 'wi' is less than the accumulated work
+				// items, then it exists in device 'i'. Also, if we subtract
+				// the latest device's work items from 'w', then we have the index of the first
+				// work item for device 'i'. 'wi' minus this number times the multiplier is the
+				// position in the i'th val vector of work item 'wi'.
+				if (wi < w)
+				{
+					w -= ocl->work_items[i];
+					break;
+				}
+			}
+			// Return a pointer in the correct vector for the beginning of work item 'wi'
+			return &val[i][(wi - w) * m];
+		}
+
+		// Get the pointer to the beginning of the vector associated with device 'di'
+		double *getv(int di)
+		{
+			return &val[di][0];
+		}
+
+};
+
 void gen_tree(
 	const int show,
 	const double a,
@@ -67,9 +252,9 @@ void gen_tree(
 
 void calc_path(
 	std::vector<node> &nodes,
-	double *ll,
+	Dvec &ll,
+	Dvec &par,
 	int *path,
-	NumericVector *par,
 	ravg *run_avg,
 	conf *cfg,
 	NumericMatrix *out,
@@ -78,14 +263,14 @@ void calc_path(
 
 void calc_points(
 	std::vector<node> &nodes,
-	nvec *par,
+	Dvec &par,
 	const nvec *jump_sd,
 	const conf *cfg
 );
-
 
 int bi(
 	int nid,
 	int i,
 	const conf *cfg
 );
+

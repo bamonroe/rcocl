@@ -13,7 +13,6 @@ int bi(int nid, int i, const conf *cfg)
 	return nid * cfg->NPARS + i;
 };
 
-
 // @description Find the next child node to calculate
 // @param nvec The vector of nodes to search through
 // @param ni The number of elements that have been initialized
@@ -40,7 +39,6 @@ int gnode(std::vector<node> &nvec, int ni)
 	}
 	return mnode;
 };
-
 
 // @description Generate the tree
 // @param show Show the output
@@ -121,8 +119,6 @@ void gen_tree(
 			nc->X_j     = cfg->NPARS * (i + 1);
 		}
 
-
-
 		parent_node = gnode(nodes, i + 1);
 	}
 
@@ -152,9 +148,9 @@ void gen_tree(
 // @param ll  buffer to store the calculated probabilities
 void calc_path(
 	std::vector<node> &nodes,
-	double *ll,
+	Dvec &ll,
+	Dvec &par,
 	int *path,
-	nvec *par,
 	ravg *run_avg,
 	conf *cfg,
 	nmat *out,
@@ -183,6 +179,9 @@ void calc_path(
 
 	double ll_stay, ll_jump;
 
+	double *vj, *vs;
+
+
 	int i;
 	for (i = 0; i < cfg->POINTS1; i++)
 	{
@@ -194,8 +193,8 @@ void calc_path(
 		pi = cn.X_j / cfg->NPARS;
 		ci = cn.X_s / cfg->NPARS;
 
-		ll_stay = ll[ci];
-		ll_jump = ll[pi];
+		ll_stay = *ll.geti(ci);
+		ll_jump = *ll.geti(pi);
 
 		// Save the posterior likelihood
 		kiter.count++;
@@ -203,11 +202,15 @@ void calc_path(
 		{
 			xpos = path[1] ? cn.X_j : cn.X_s;
 			kiter.count = 0;
-			out->at(kiter.row, 0) = ll[ci];
+			out->at(kiter.row, 0) = *ll.geti(ci);
+
+			vs = par.geti(cn.X_s / cfg->NPARS);
+
 			for (int j = 0; j < cfg->NPARS; j++)
 			{
 				//out->at(kiter.row, j + 1) = par->at(xpos + j);
-				out->at(kiter.row, j + 1) = par->at(cn.X_s + j);
+				out->at(kiter.row, j + 1) = *vs;
+				vs++;
 			}
 			kiter.row++;
 		}
@@ -271,7 +274,7 @@ void calc_path(
 // problem dependent.
 void calc_points(
 	std::vector<node> &nodes,
-	nvec *par,
+	Dvec &par,
 	const nvec *jump_sd,
 	const conf *cfg
 )
@@ -281,9 +284,17 @@ void calc_points(
 	for (int j = 0; j < cfg->POINTS1; j++)
 	{
 		cn = &nodes[j];
+
+		// Get a point to the start of the work-item's range
+		double *vj = par.geti(cn->X_j / cfg->NPARS);
+		double *vs = par.geti(cn->X_s / cfg->NPARS);
+
 		for (int i = 0; i < cfg->NPARS ; i++)
 		{
-			par->at(cn->X_j + i) = Rf_rnorm(par->at(cn->X_s + i), jump_sd->at(i));
+			*vj = Rf_rnorm(*vs, jump_sd->at(i));
+
+			vj++;
+			vs++;
 		}
 
 	}

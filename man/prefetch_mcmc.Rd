@@ -4,7 +4,7 @@
 \alias{prefetch_mcmc}
 \title{Prefetch MCMC algorithm}
 \usage{
-prefetch_mcmc(kernel_code, dat, choice, config, par, jump, a)
+prefetch_mcmc(kernel_code, dat, choice, config, init, jump, a)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}

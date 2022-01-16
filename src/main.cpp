@@ -1,7 +1,7 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
 #include "main.hpp"
-#include "clsetup.cpp"
+#include <unistd.h>
 
 #define JAVG 50
 #define __CL_ENABLE_EXCEPTIONS
@@ -56,7 +56,7 @@ NumericMatrix prefetch_mcmc
 	NumericMatrix dat,
 	IntegerVector choice,
 	List config,
-	NumericVector par,
+	NumericVector init,
 	NumericVector jump,
 	double a
 )
@@ -65,10 +65,9 @@ NumericMatrix prefetch_mcmc
 	int dbug = 1;
 	const int show = 0;
 
+
 	// Number of rows in the data
 	int nrows = config["nrows"];
-	// Number of workers
-	int work_items = config["work_items"];
 	// Number of parameters
 	int npar = config["npar"];
 	// Number of iterations
@@ -92,20 +91,19 @@ NumericMatrix prefetch_mcmc
 	// Set the standard deviation of the parameters to their variance every
 	// this many iterations
 	NumericVector sdr  = config["sd_reset"];
-	// The platform number
-	int plat_num = config["plat_num"];
-	// The device number
-	int dev_num = config["dev_num"];
 
 	// The device number
 	List dlist = config["dlist"];
 
+	// Now actually begin initializing the OpenCL stuff
+	// Get all platforms (drivers)
+	OclHandler ocl(dlist, kernel_code);
 
 	// Some pieces need to be carried arround, so let's save them in a struct
 	conf cfg = {
 		npar,
-		work_items,
-		work_items - 1,
+		ocl.totalwi,
+		ocl.totalwi - 1,
 		(int)sdr[0],
 		sdr[1],
 	};
@@ -118,27 +116,9 @@ NumericMatrix prefetch_mcmc
 	// Make an array of the nodes that will be used
 	std::vector<node> nodes(cfg.POINTS1);
 
-	// Initialize all the elements
-	for (int i = 0; i < cfg.POINTS1; i++)
-	{
-		nodes[i].id         = i;
-		nodes[i].s_point    = 1;
-		nodes[i].j_point    = 1;
-		nodes[i].parent     = -1;
-		nodes[i].parent_sj  = 0;
-		nodes[i].child_s    = -1;
-		nodes[i].child_j    = -1;
-		nodes[i].stay       = 1.0 - a;
-		nodes[i].jump       = a;
-		nodes[i].X_s        = bi(0, 0, &cfg);
-		nodes[i].X_j        = bi(1, 0, &cfg);
-	}
 	// The path that was actually followed
 	int path[3];
 
-	// Now actually begin initializing the OpenCL stuff
-	// Get all platforms (drivers)
-	OclHandler ocl(dlist, kernel_code);
 
 	// From here down is problem specific
 	// How many buffers
@@ -179,7 +159,7 @@ NumericMatrix prefetch_mcmc
 		// Add the choice column
 		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(int) * nrows);
 		// Add this set of buffers to this device
-		buffers.push_back(buff);
+		buffers[d] = buff;
 
 		// Copy over some of the data
 		// The regular data
@@ -193,11 +173,22 @@ NumericMatrix prefetch_mcmc
 	}
 
 	// Set the array that will hold the likelihoods
-	double ll[work_items];
+	Dvec ll(&ocl, 1);
+	Dvec par(&ocl, cfg.NPARS);
+
+	// Initialize the parameter vector
+	double *par_init = par.geti(0);
+	for (int i = 0; i < cfg.NPARS; i++)
+	{
+		*par_init = init[i];
+		par_init++;
+	}
+
 	// Set the numeric vector that will hold all the samples
 	const int col_extra = 1;
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
+	// This for for reporting
 	int nj_avg[JAVG];
 	for (int i = 0; i < JAVG ; i++)
 	{
@@ -207,8 +198,8 @@ NumericMatrix prefetch_mcmc
 
 	// The adjust jump bounds
 	double adj_bounds[2] = {
-		(3.0 / (double)cfg.POINTS),
-		(5.0 / (double)cfg.POINTS)
+		(1.0 / (double)cfg.POINTS),
+		(3.0 / (double)cfg.POINTS)
 	};
 
 	Rcout << "@@main: Staring iterations" << std::endl;
@@ -217,6 +208,10 @@ NumericMatrix prefetch_mcmc
 	int draws_completed = 0;
 	// Keep track of the number of full iterations as well. May be useful as a diagnostic
 	int iter = -1;
+
+	double *v;
+	double *p0, *p1;
+
 	// And loop through the iterations
 	while (kiter.row < draws)
 	{
@@ -224,39 +219,74 @@ NumericMatrix prefetch_mcmc
 		// Incrememnt iterations for whenever it may be needed
 		iter++;
 		// Everything up to here needs to have finished
-		ocl.queues.
-		queue.finish();
+
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			ocl.queues[i].finish();
+		}
 		// Generate the tree of nodes
 		gen_tree(show, a, nodes, &jump, &cfg);
 		// Add the points to the par vector
-		calc_points(nodes, &par, &jump, &cfg);
+		calc_points(nodes, par, &jump, &cfg);
 
 		// Set the parameter and jump buffers
-		queue.enqueueWriteBuffer(buffers[1], CL_TRUE, 0, sizeof(double) * cfg.NPARS * work_items, par.begin());
-		queue.enqueueWriteBuffer(buffers[2], CL_TRUE, 0, sizeof(double) * cfg.NPARS * work_items, jump.begin());
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			v = par.getv(i);
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_TRUE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v);
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_TRUE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], jump.begin());
+		}
 
 		// Everything needs to have been written to the GPU before the kernel is run.
-		queue.finish();
-
-		// Run the kernel
-		cl::Kernel kern = cl::Kernel(program, kernel_name.c_str());
-		for (int i = 0; i < buffers.size() ; i++)
+		for (int i = 0; i < ocl.ndev; i++)
 		{
-			kern.setArg(i, buffers[i]);
+			ocl.queues[i].finish();
 		}
-		queue.enqueueNDRangeKernel(kern,
-			cl::NullRange,
-			cl::NDRange(work_items),
-			cl::NullRange);
+
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			// Run the kernel
+			ocl.kernels[i] = cl::Kernel(ocl.programs[i], kernel_name.c_str());
+			for (int j = 0; j < buffers.size() ; j++)
+			{
+				ocl.kernels[i].setArg(j, buffers[i][j]);
+			}
+			ocl.queues[i].enqueueNDRangeKernel(ocl.kernels[i],
+				cl::NullRange,
+				cl::NDRange(ocl.work_items[i]),
+				cl::NullRange);
+		}
 
 		// Kernel needs to have finished
-		queue.finish();
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			ocl.queues[i].finish();
+		}
 
 		// Read result from GPU to here - blocking
-		queue.enqueueReadBuffer(buffers[0], CL_TRUE, 0, sizeof(double)* work_items, ll);
+		for (int i = 0; i < ocl.ndev; i++)
+		{
+			ocl.queues[i].enqueueReadBuffer(buffers[i][0],
+				CL_TRUE,
+				0,
+				sizeof(double) * ocl.work_items[i],
+				ll.getv(i));
+		}
+
+
+		sleep(2);
+
+		v = ll.getv(0);
+		for (int i = 0; i < cfg.POINTS; i++)
+		{
+		//	Rcout << *v << std::endl;
+		}
+
+		sleep(2);
+
 
 		// Calculate the real_path
-		calc_path(nodes, ll, path, &par, &run_avg, &cfg, &samples, kiter);
+		calc_path(nodes, ll, par, path, &run_avg, &cfg, &samples, kiter);
 
 		// Get the jumber of jumps to calculate the running average
 		nj_avg[iter % JAVG] = path[2];
@@ -270,13 +300,17 @@ NumericMatrix prefetch_mcmc
 		// Current node
 		node *cn = &nodes[path[0]];
 
-		// The buffer position for this node
-		int xpos = path[1] ? cn->X_j : cn->X_s;
+		// The node position for this node
+		int xpos = (path[1] ? cn->X_j : cn->X_s) / cfg.NPARS;
 		// Assign the final points to the beginning of the chain
 		// for the next iteration
+		p0 = par.geti(0);
+		p1 = par.geti(xpos);
 		for (int i = 0; i < cfg.NPARS; i++)
 		{
-			par[i] = par[xpos + i];
+			*p0 = *p1;
+			p0++;
+			p1++;
 		}
 
 		// Adjust 'a' if we've had at leas 50 steps
@@ -312,7 +346,7 @@ NumericMatrix prefetch_mcmc
 
 		if (kiter.row % cfg.sd_reset_i == 0 && iter > 0)
 		{
-			set_sd(&jump, &samples, &cfg, kiter.row);
+			//set_sd(&jump, &samples, &cfg, kiter.row);
 		}
 
 		Rcout << "@@main: iter " << iter
@@ -324,6 +358,7 @@ NumericMatrix prefetch_mcmc
 		<< " \tkiter.row "    << kiter.row
 		<< " \tkiter.count "  << kiter.count
 		<< std::endl;
+	Rcout << "@@main dbug:" << dbug++ << std::endl;
 	}
 
 	return samples;
