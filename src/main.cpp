@@ -62,7 +62,6 @@ NumericMatrix prefetch_mcmc
 )
 {
 	RNGScope scope;
-	int dbug = 1;
 	const int show = 0;
 
 
@@ -207,8 +206,6 @@ NumericMatrix prefetch_mcmc
 
 	Rcout << "@@main: Staring iterations" << std::endl;
 
-	// Keep track of the number of draws that have been completed.
-	int draws_completed = 0;
 	// Keep track of the number of full iterations as well. May be useful as a diagnostic
 	int iter = -1;
 
@@ -218,7 +215,6 @@ NumericMatrix prefetch_mcmc
 	// And loop through the iterations
 	while (kiter.row < draws)
 	{
-		dbug = 0;
 		// Incrememnt iterations for whenever it may be needed
 		iter++;
 		// Generate the tree of nodes
@@ -239,7 +235,7 @@ NumericMatrix prefetch_mcmc
 		{
 			// Run the kernel
 			ocl.kernels[i] = cl::Kernel(ocl.programs[i], kernel_name.c_str());
-			for (int j = 0; j < buffers[i].size() ; j++)
+			for (int j = 0; j < (int)buffers[i].size() ; j++)
 			{
 				ocl.kernels[i].setArg(j, buffers[i][j]);
 			}

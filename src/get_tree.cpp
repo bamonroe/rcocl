@@ -175,12 +175,10 @@ void calc_path(
 
 	// Index of the proposed node
 	int pi, ci;
-	int xpos;
 
 	double ll_stay, ll_jump;
 
-	double *vj, *vs;
-
+	double *vs;
 
 	int i;
 	for (i = 0; i < cfg->POINTS1; i++)
@@ -200,7 +198,6 @@ void calc_path(
 		kiter.count++;
 		if (kiter.count == kiter.every && kiter.row < kiter.draws)
 		{
-			xpos = path[1] ? cn.X_j : cn.X_s;
 			kiter.count = 0;
 			out->at(kiter.row, 0) = *ll.geti(ci);
 
@@ -208,7 +205,6 @@ void calc_path(
 
 			for (int j = 0; j < cfg->NPARS; j++)
 			{
-				//out->at(kiter.row, j + 1) = par->at(xpos + j);
 				out->at(kiter.row, j + 1) = *vs;
 				vs++;
 			}

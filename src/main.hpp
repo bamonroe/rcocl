@@ -84,11 +84,8 @@ public:
 	std::vector<cl::Kernel>              kernels;
 	OclHandler(List &dev, String &code)
 	{
-		int dbug = 0;
 		// The current platform
 		List plat;
-		// The platform number
-		int pnum;
 		// The vector of device numbers for this platform
 		std::vector<int> dnum;
 		// A struct to hold the info per-platform
