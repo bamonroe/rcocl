@@ -8,7 +8,7 @@
 
 typedef std::vector<cl::Buffer> bvec;
 
-void set_sd(NumericVector *jump, NumericMatrix *par, conf *cfg, int iter) {
+void set_sd(NumericVector *jump, NumericMatrix *samples, conf *cfg, int iter) {
 	double m, s, v;
 
 	for (int j = 0; j < cfg->NPARS; j++)
@@ -16,19 +16,19 @@ void set_sd(NumericVector *jump, NumericMatrix *par, conf *cfg, int iter) {
 		m = 0;
 		s = 0;
 		v = 0;
-		for (int i = 0; i < cfg->sd_reset_i; i++)
+		for (int i = 0; i < (cfg->sd_reset_i); i++)
 		{
-			v = par->at(iter - cfg->sd_reset_i + i, j + 2);
+			v = samples->at(iter - (cfg->sd_reset_i) + i, j + 1);
 			m += v;
 			s += v * v;
 		}
 
 		// E(X)^2
-		m = m / (double)cfg->sd_reset_i;
+		m = m / (double)(cfg->sd_reset_i);
 		m = m * m;
 
 		// E(X^2)
-		s = s / (double)cfg->sd_reset_i;
+		s = s / (double)(cfg->sd_reset_i);
 
 		// Var(X) = E(X^2) - E(X)^2
 		v = sqrt(s - m);
@@ -79,6 +79,7 @@ NumericMatrix prefetch_mcmc
 		draws,
 		0,
 		0,
+		0,
 	};
 
 	NumericVector adj_bounds = config["adj_bounds"];
@@ -89,6 +90,8 @@ NumericMatrix prefetch_mcmc
 	bool adj_jump = config["adjust"];
 	// Fix a = 0.5 after this many iterations
 	int afix = config["afix"];
+	// Fix a = 0.5 after this many iterations
+	const int show_sd = config["show_sd"];
 	// Set the standard deviation of the parameters to their variance every
 	// this many iterations
 	NumericVector sdr  = config["sd_reset"];
@@ -107,12 +110,15 @@ NumericMatrix prefetch_mcmc
 		ocl.totalwi - 1,
 		(int)sdr[0],
 		sdr[1],
+		(int)sdr[2],
+		(int)sdr[3],
 	};
 
 	// Keep track of running average of the acceptance ratio
 	ravg run_avg;
 	run_avg.ratio = 0.0;
 	run_avg.n     = 0;
+	run_avg.N     = config["run_avg"];
 
 	// Make an array of the nodes that will be used
 	std::vector<node> nodes(cfg.POINTS1);
@@ -212,6 +218,10 @@ NumericMatrix prefetch_mcmc
 	double *v;
 	double *p0, *p1;
 
+
+	int skip_adj = -1;
+	double display_ratio = 0.0;
+
 	// And loop through the iterations
 	while (kiter.row < draws)
 	{
@@ -296,31 +306,45 @@ NumericMatrix prefetch_mcmc
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * 1.037139;
+					jump.at(jj) = jump.at(jj) * adj_bounds[3];
 				}
 			}
 			if (run_avg.ratio < adj_bounds[0])
 			{
 				for (int jj = 0; jj < cfg.NPARS; jj++)
 				{
-					jump.at(jj) = jump.at(jj) * .96319;
+					jump.at(jj) = jump.at(jj) * adj_bounds[2];
 				}
 			}
 			if (iter < afix)
 			{
 				a = run_avg.ratio;
 			}
+
+			// Reset the ratio
+
+			display_ratio = run_avg.ratio;
+			run_avg.ratio = 0.0;
+
 		}
 
-		if (kiter.row % cfg.sd_reset_i == 0 && iter > 0)
+		if (kiter.sd_reset &&
+			kiter.row != skip_adj &&
+			kiter.row >= cfg.sd_reset_start &&
+			kiter.row <= cfg.sd_reset_stop
+		)
 		{
-			//set_sd(&jump, &samples, &cfg, kiter.row);
+			Rcout << "\nAdjusting Jump SD\n" << std::endl;
+			set_sd(&jump, &samples, &cfg, kiter.row);
+			skip_adj = kiter.row;
 		}
+
+		kiter.sd_reset = 0;
 
 		Rcout << "@@main: iter " << iter
-		<< "\ta:"             << a
-		<< " \tsd[0]: "       << jump.at(0)
-		<< "  \tratio "       << (run_avg.n == 0 ? run_avg.ratio : run_avg.ratio / run_avg.n)
+		<< "  \ta:"             << a
+		<< " \tsd[" << show_sd << "]: " << jump.at(show_sd)
+		<< "  \tratio "       << (run_avg.n == 0 ? display_ratio : run_avg.ratio / run_avg.n)
 		<< "  \tjumps "       << path[2]
 		<< " \tavg_jmp "      << avg_jump
 		<< " \tkiter.row "    << kiter.row

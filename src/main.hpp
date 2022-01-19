@@ -41,12 +41,15 @@ struct conf
 	int POINTS1;
 	int sd_reset_i;
 	double sd_reset_m;
+	int sd_reset_start;
+	int sd_reset_stop;
 };
 
 struct ravg
 {
 	double ratio;
 	int n;
+	int N;
 };
 
 struct keepiter
@@ -55,6 +58,7 @@ struct keepiter
 	int draws;
 	int count;
 	int row;
+	int sd_reset;
 };
 
 struct ocl_pairs

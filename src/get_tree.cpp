@@ -122,25 +122,6 @@ void gen_tree(
 		parent_node = gnode(nodes, i + 1);
 	}
 
-	if (show)
-	{
-		for (int i = 0; i < cfg->POINTS1; i++)
-		{
-			Rcout << "i" << i << std::endl;
-			Rcout << "nodes.at(i).id        " << nodes.at(i).id        << std::endl;
-			Rcout << "nodes.at(i).s_point   " << nodes.at(i).s_point   << std::endl;
-			Rcout << "nodes.at(i).j_point   " << nodes.at(i).j_point   << std::endl;
-			Rcout << "nodes.at(i).parent    " << nodes.at(i).parent    << std::endl;
-			Rcout << "nodes.at(i).parent_sj " << nodes.at(i).parent_sj << std::endl;
-			Rcout << "nodes.at(i).child_s   " << nodes.at(i).child_s   << std::endl;
-			Rcout << "nodes.at(i).child_j   " << nodes.at(i).child_j   << std::endl;
-			Rcout << "nodes.at(i).stay      " << nodes.at(i).stay      << std::endl;
-			Rcout << "nodes.at(i).jump      " << nodes.at(i).jump      << std::endl;
-			Rcout << "nodes.at(i).X_s       " << nodes.at(i).X_s       << std::endl;
-			Rcout << "nodes.at(i).X_j       " << nodes.at(i).X_j       << std::endl;
-			Rcout << "\n\n" << std::endl;
-		}
-	}
 }
 
 // @description Calculate the path that will actually be followed.
@@ -164,7 +145,7 @@ void calc_path(
 
 	// Check the acceptance probability
 	//*a = 0;
-	double lravg = 0;
+	double lravg = 0.0;
 
 	// The current node
 	int  cnode = 0;
@@ -180,8 +161,8 @@ void calc_path(
 
 	double *vs;
 
-	int i;
-	for (i = 0; i < cfg->POINTS1; i++)
+	int jmp = 0;
+	for (int i = 0; i < cfg->POINTS1; i++)
 	{
 
 		// Random uniform number
@@ -209,6 +190,11 @@ void calc_path(
 				vs++;
 			}
 			kiter.row++;
+
+			if (kiter.row % cfg->sd_reset_i == 0) {
+				kiter.sd_reset = 1;
+			}
+
 		}
 
 		// Calculate the ratio
@@ -217,6 +203,7 @@ void calc_path(
 		ratio  = fmin(1.0, ratio);
 
 		lravg += ratio;
+		jmp++;
 
 		// Check if jumping or staying
 		if (ratio > resolve)
@@ -247,20 +234,16 @@ void calc_path(
 
 	}
 	// Record the number of jumps done
-	path[2] = i + 1;
+	path[2] = jmp;
 
 	// Running averages of acceptance ratios
-	int itot = i + 1 + run_avg->n;
-	run_avg->ratio += lravg;
+	run_avg->n     = run_avg->n     + jmp;
+	run_avg->ratio = run_avg->ratio + lravg;
 
-	if (itot > 10)
+	if (run_avg->n > run_avg->N)
 	{
-		run_avg->ratio = run_avg->ratio / itot;
+		run_avg->ratio = run_avg->ratio / (double)run_avg->n;
 		run_avg->n = 0;
-	}
-	else
-	{
-		run_avg->n = itot;
 	}
 
 };
