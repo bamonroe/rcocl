@@ -8,34 +8,6 @@
 
 typedef std::vector<cl::Buffer> bvec;
 
-void set_sd(NumericVector *jump, NumericMatrix *samples, conf *cfg, int iter) {
-	double m, s, v;
-
-	for (int j = 0; j < cfg->NPARS; j++)
-	{
-		m = 0;
-		s = 0;
-		v = 0;
-		for (int i = 0; i < (cfg->sd_reset_i); i++)
-		{
-			v = samples->at(iter - (cfg->sd_reset_i) + i, j + 1);
-			m += v;
-			s += v * v;
-		}
-
-		// E(X)^2
-		m = m / (double)(cfg->sd_reset_i);
-		m = m * m;
-
-		// E(X^2)
-		s = s / (double)(cfg->sd_reset_i);
-
-		// Var(X) = E(X^2) - E(X)^2
-		v = sqrt(s - m);
-		jump->at(j) = v * cfg->sd_reset_m;
-	}
-};
-
 using namespace Rcpp;
 
 //' @title Prefetch MCMC algorithm
@@ -326,17 +298,6 @@ NumericMatrix prefetch_mcmc
 			display_ratio = run_avg.ratio;
 			run_avg.ratio = 0.0;
 
-		}
-
-		if (kiter.sd_reset &&
-			kiter.row != skip_adj &&
-			kiter.row >= cfg.sd_reset_start &&
-			kiter.row <= cfg.sd_reset_stop
-		)
-		{
-			Rcout << "\nAdjusting Jump SD\n" << std::endl;
-			set_sd(&jump, &samples, &cfg, kiter.row);
-			skip_adj = kiter.row;
 		}
 
 		kiter.sd_reset = 0;
