@@ -2,6 +2,8 @@
 #include <CL/opencl.hpp>
 using namespace Rcpp;
 
+#define maindef
+
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
 
@@ -45,6 +47,12 @@ struct conf
 	int sd_reset_stop;
 };
 
+struct bconf
+{
+	int NPARS;
+	int POINTS;
+};
+
 struct ravg
 {
 	double ratio;
@@ -67,6 +75,12 @@ struct ocl_pairs
 	std::vector<int> dnum;
 	std::vector<int> work_items;
 };
+
+struct tracker {
+	int path;
+	double nz;
+};
+
 
 class OclHandler {
 
@@ -274,9 +288,132 @@ void calc_points(
 	const conf *cfg
 );
 
+
+
 int bi(
 	int nid,
 	int i,
 	const conf *cfg
 );
 
+
+class rvar {
+	std::vector<double> m1;
+	std::vector<double> m2;
+	int npar;
+
+	std::vector<double> nz;
+
+	public:
+	int    nz_count;
+	double nz_avg;
+	int    nz_num;
+	double m;
+
+	rvar(bconf cfg) {
+		m1 = std::vector<double>(cfg.NPARS);
+		m2 = std::vector<double>(cfg.NPARS);
+		npar = cfg.NPARS;
+		m = .15;
+		nz_num = 30;
+
+		nz = std::vector<double>(nz_num);
+		nz_count = 0;
+		nz_avg = 0;
+
+		for (int i = 0; i < npar; i++)
+		{
+			m1.at(i) = 0;
+			m2.at(i) = 0;
+		}
+	};
+
+	void mult(nvec &adj_bounds) {
+			if (nz_avg < adj_bounds[0])
+			{
+				m = m * adj_bounds[2];
+			} else if (nz_avg > adj_bounds[1]) {
+				m = m * adj_bounds[3];
+			}
+
+	};
+
+	void update(Dvec &par, NumericVector &jump, int iter) {
+
+		double *pi = par.geti(0);
+
+		double n = (double)iter + 1;
+
+		if (iter < 100)
+		{
+			for (int i = 0; i < npar; i++)
+			{
+				m1.at(i) += (*pi - m1.at(i)) / n;
+				m2.at(i) += (*pi * *pi - m2.at(i)) / n;
+				pi++;
+			}
+		}
+		else {
+
+			for (int i = 0; i < npar; i++)
+			{
+				m1.at(i) += (*pi - m1.at(i)) / n;
+				m2.at(i) += (*pi * *pi - m2.at(i)) / n;
+
+				// Population variance
+				jump.at(i) = m2.at(i) - (m1.at(i) * m1.at(i));
+				// Sample size correction
+				jump.at(i) = jump.at(i) * (n / (n - 1));
+				// Standard deviation - not variance
+				jump.at(i) = sqrt(jump.at(i));
+
+				jump.at(i) = jump.at(i) * m;
+
+				pi++;
+			}
+
+		}
+
+	};
+
+	void unz(double in_nz) {
+
+		nz.at(nz_count) = in_nz;
+
+
+		if (nz_count == (nz_num - 1))
+		{
+			nz_count = 0;
+
+			nz_avg = 0;
+			for (int i = 0; i < nz_num; i++)
+			{
+				nz_avg += nz.at(i);
+			}
+			nz_avg = nz_avg / nz_num;
+		}
+		else {
+			nz_count++;
+		}
+
+
+	}
+};
+
+void calc_barker(
+	Dvec &ll,
+	Dvec &par,
+	rvar &run_avg,
+	bconf &cfg,
+	NumericMatrix &samples,
+	tracker &path,
+	int iter
+);
+
+void barker_points(
+	Dvec &par,
+	nvec &jump_sd,
+	const bconf &cfg,
+	rvar &ravg,
+	int iter
+);
