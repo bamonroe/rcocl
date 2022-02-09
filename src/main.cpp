@@ -7,7 +7,6 @@
 #include "main.hpp"
 #endif
 
-
 #define JAVG 100
 #define __CL_ENABLE_EXCEPTIONS
 
@@ -58,6 +57,8 @@ NumericMatrix barker_mcmc
 	const int show_sd = config["show_sd"];
 	// The device number
 	List dlist = config["dlist"];
+	// wwhen to adjust the multiplier
+	int miter = config["miter"];
 
 
 	// Now actually begin initializing the OpenCL stuff
@@ -68,6 +69,7 @@ NumericMatrix barker_mcmc
 	bconf cfg = {
 		npar,
 		ocl.totalwi,
+		miter,
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -216,7 +218,7 @@ NumericMatrix barker_mcmc
 		// Calculate the next point
 		calc_barker(ll, par, run_avg, cfg, samples, path, iter);
 
-		if (adj_jump && iter > 0 && run_avg.nz_count == 0)
+		if (adj_jump && iter > cfg.MITER)
 		{
 			run_avg.mult(adj_bounds);
 		}

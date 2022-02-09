@@ -70,28 +70,27 @@ void calc_barker(
 	// Get the log-posterior of the current point
 	double l0 = *ll.geti(0);
 
-	// now get the sum of the ratios of the proposed to current
-	double *li = ll.geti(0);
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-		ratios.at(i) = exp(*li - l0);
-		li++;
-	}
-
-	// Sort the vector - for precision
-	//std::sort(ratios.begin(), ratios.end());
-
-	// Sum the ratios to get the denominato term
+	// Now get the sum of the ratios of the proposed to current
+	// We need to grab _all_ the points so we actually need to loop over devices
+	// Also, sum the ratios to get the denominator term
+	int dev = 0;
+	double *li;
+	int j = 0;
 	double denom = 0;
-	for (int i = 0; i < cfg.POINTS; i++)
+	for (int dev = 0; dev < ll.ndev; dev++)
 	{
-		denom += ratios.at(i);
+		int wi = ll.wi[dev];
+		li = ll.getv(dev);
+		for (int i = 0; i < wi; i++)
+		{
+			ratios.at(j) =  exp(*li - l0);
+			denom        += ratios.at(j);
+			li++;
+			j++;
+		}
 	}
 
 	// Calculate the cumulative probabilities for each point
-	li = ll.geti(0);
-	li++;
-
 	// The first point is always 1 over the denominator
 	double prev = 0;
 	for (int i = 0; i < cfg.POINTS; i++)
@@ -102,8 +101,8 @@ void calc_barker(
 		if (resolve < aprobs.at(i) && jump == -1)
 		{
 			jump = i;
+			break;
 		}
-		li++;
 	}
 
 	// Where did we jump
@@ -126,7 +125,6 @@ void calc_barker(
 		p0++;
 		pj++;
 	}
-
 
 	/*
 	li = ll.geti(0);

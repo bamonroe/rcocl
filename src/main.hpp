@@ -51,6 +51,7 @@ struct bconf
 {
 	int NPARS;
 	int POINTS;
+	int MITER;
 };
 
 struct ravg
@@ -218,15 +219,20 @@ class Dvec
 	int m;
 
 	public:
+		// How many elements are associated with each vector
+		std::vector<int> wi;
+		int ndev;
 		Dvec(const OclHandler *ocl_in, int mult)
 		{
 			// keep track of the pointer and multiplier
 			ocl = ocl_in;
 			m = mult;
+			ndev = ocl->ndev;
 			// Initialize 'val'
 			for (int i = 0; i < ocl->ndev; i++)
 			{
 				val.push_back(std::vector<double>(m * ocl->work_items[i]));
+				wi.push_back(m * ocl->work_items[i]);
 			}
 		}
 		// Get the pointer the position in the correct vector that corresponds
@@ -288,21 +294,14 @@ void calc_points(
 	const conf *cfg
 );
 
-
-
-int bi(
-	int nid,
-	int i,
-	const conf *cfg
-);
-
-
 class rvar {
 	std::vector<double> m1;
 	std::vector<double> m2;
 	int npar;
 
 	std::vector<double> nz;
+
+	double lstd;
 
 	public:
 	int    nz_count;
@@ -314,8 +313,8 @@ class rvar {
 		m1 = std::vector<double>(cfg.NPARS);
 		m2 = std::vector<double>(cfg.NPARS);
 		npar = cfg.NPARS;
-		m = .15;
-		nz_num = 30;
+		m = 1;
+		nz_num = cfg.MITER;
 
 		nz = std::vector<double>(nz_num);
 		nz_count = 0;
@@ -344,47 +343,52 @@ class rvar {
 
 		double n = (double)iter + 1;
 
-		if (iter < 100)
+		int checker = 10;
+		double std_dev;
+
+		if (n == 1) {
+			for (int i = 0; i < npar; i++)
+			{
+				m1.at(i) = *pi;
+				m2.at(i) = *pi * *pi;
+				pi++;
+			}
+		} 
+		else if (iter < checker)
 		{
 			for (int i = 0; i < npar; i++)
 			{
-				m1.at(i) += (*pi - m1.at(i)) / n;
-				m2.at(i) += (*pi * *pi - m2.at(i)) / n;
+				m1.at(i) = m1.at(i) * ((n - 1) / n) + (*pi / n);
+				m2.at(i) = m2.at(i) * ((n - 1) / n) + (*pi * *pi / n);
 				pi++;
 			}
 		}
-		else {
-
+		else
+		{
 			for (int i = 0; i < npar; i++)
 			{
-				m1.at(i) += (*pi - m1.at(i)) / n;
-				m2.at(i) += (*pi * *pi - m2.at(i)) / n;
-
+				//Rcout << *pi << " ";
+				m1.at(i) = m1.at(i) * ((n - 1) / n) + (*pi / n);
+				m2.at(i) = m2.at(i) * ((n - 1) / n) + (*pi * *pi / n);
 				// Population variance
-				jump.at(i) = m2.at(i) - (m1.at(i) * m1.at(i));
+				std_dev = m2.at(i) - (m1.at(i) * m1.at(i));
 				// Sample size correction
-				jump.at(i) = jump.at(i) * (n / (n - 1));
+				//std_dev = std_dev * (n / (n - 1));
 				// Standard deviation - not variance
-				jump.at(i) = sqrt(jump.at(i));
+				std_dev = sqrt(std_dev);
 
-				jump.at(i) = jump.at(i) * m;
+				jump.at(i) = std_dev * m * 2.4 / sqrt(npar);
 
 				pi++;
 			}
-
 		}
 
 	};
 
 	void unz(double in_nz) {
+		nz.at(nz_count % nz_num) = in_nz;
 
-		nz.at(nz_count) = in_nz;
-
-
-		if (nz_count == (nz_num - 1))
-		{
-			nz_count = 0;
-
+		if (nz_count >= (nz_num - 1)) {
 			nz_avg = 0;
 			for (int i = 0; i < nz_num; i++)
 			{
@@ -392,10 +396,8 @@ class rvar {
 			}
 			nz_avg = nz_avg / nz_num;
 		}
-		else {
-			nz_count++;
-		}
 
+		nz_count++;
 
 	}
 };
