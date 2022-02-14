@@ -52,6 +52,7 @@ struct bconf
 	int NPARS;
 	int POINTS;
 	int MITER;
+	int burn_sd;
 };
 
 struct ravg
@@ -81,7 +82,6 @@ struct tracker {
 	int path;
 	double nz;
 };
-
 
 class OclHandler {
 
@@ -337,13 +337,12 @@ class rvar {
 
 	};
 
-	void update(Dvec &par, NumericVector &jump, int iter) {
+	void update(Dvec &par, NumericVector &jump, int iter, bconf &cfg) {
 
 		double *pi = par.geti(0);
 
 		double n = (double)iter + 1;
 
-		int checker = 10;
 		double std_dev;
 
 		if (n == 1) {
@@ -354,7 +353,7 @@ class rvar {
 				pi++;
 			}
 		} 
-		else if (iter < checker)
+		else if (iter < cfg.burn_sd)
 		{
 			for (int i = 0; i < npar; i++)
 			{
@@ -377,7 +376,7 @@ class rvar {
 				// Standard deviation - not variance
 				std_dev = sqrt(std_dev);
 
-				jump.at(i) = std_dev * m * 2.4 / sqrt(npar);
+				jump.at(i) = std_dev; // * 2.4 / sqrt(npar);
 
 				pi++;
 			}
@@ -415,7 +414,7 @@ void calc_barker(
 void barker_points(
 	Dvec &par,
 	nvec &jump_sd,
-	const bconf &cfg,
+	bconf &cfg,
 	rvar &ravg,
 	int iter
 );

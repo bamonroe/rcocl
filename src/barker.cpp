@@ -17,7 +17,7 @@ typedef NumericMatrix nmat;
 void barker_points(
 	Dvec &par,
 	nvec &jump_sd,
-	const bconf &cfg,
+	bconf &cfg,
 	rvar &ravg,
 	int iter
 )
@@ -26,7 +26,10 @@ void barker_points(
 	double *base = par.geti(0);
 	double *vs, *vj;
 
-	ravg.update(par, jump_sd, iter);
+	ravg.update(par, jump_sd, iter, cfg);
+
+	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
+	double scale = 1 * ravg.m;
 
 	for (int j = 1; j < cfg.POINTS; j++)
 	{
@@ -38,7 +41,8 @@ void barker_points(
 
 		for (int i = 0; i < cfg.NPARS ; i++)
 		{
-			*vj = Rf_rnorm(*vs, jump_sd.at(i));
+			//*vj = Rf_runif(*vs - scale * jump_sd.at(i), *vs + scale * jump_sd.at(i));
+			*vj = Rf_rnorm(*vs, scale * jump_sd.at(i));
 
 			vj++;
 			vs++;
@@ -83,7 +87,7 @@ void calc_barker(
 		li = ll.getv(dev);
 		for (int i = 0; i < wi; i++)
 		{
-			ratios.at(j) =  exp(*li - l0);
+			ratios.at(j) = exp(*li - l0);
 			denom        += ratios.at(j);
 			li++;
 			j++;
@@ -125,69 +129,5 @@ void calc_barker(
 		p0++;
 		pj++;
 	}
-
-	/*
-	li = ll.geti(0);
-
-	Rcout << std::endl;
-	Rcout << "l0" << std::endl;
-	Rcout << l0 << std::endl;
-	Rcout << "Denom" << std::endl;
-	Rcout << denom << std::endl;
-	Rcout << "Resolve" << std::endl;
-	Rcout << resolve << std::endl;
-	Rcout << "Jump number" << std::endl;
-	Rcout << jump << std::endl;
-	Rcout << std::endl;
-	Rcout << "Proposal ll" << std::endl;
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-		Rcout << *li << std::endl;
-		li++;
-	}
-	Rcout << std::endl;
-	Rcout << "ratios" << std::endl;
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-		Rcout << ratios.at(i) << std::endl;
-		li++;
-	}
-	Rcout << std::endl;
-	Rcout << "Proposal probs" << std::endl;
-	for (int i = 0; i < (jump + 1); i++)
-	{
-		Rcout << aprobs.at(i) << std::endl;
-	}
-	Rcout << std::endl;
-	Rcout << "pars at iteration " << iter << std::endl;
-	for (int i = cfg.NPARS - 8; i < cfg.NPARS; i++)
-	{
-		Rcout << samples.at(iter, i + 1) << std::endl;
-	}
-	Rcout << std::endl;
-
-	int jj = jump == 0 ? 1 : jump - 1;
-	jj = 0;
-
-	pj = par.geti(jj);
-	if (iter > 0)
-	{
-		Rcout << "Iteration " << iter - 1 << std::endl;
-		for (int i = cfg.NPARS - 8; i < cfg.NPARS; i++)
-		{
-			Rcout << samples.at(iter - 1, i + 1) << std::endl;
-		}
-		Rcout << std::endl;
-		Rcout << "Proposal " << jj << std::endl;
-		for (int i = cfg.NPARS - 8; i < cfg.NPARS; i++)
-		{
-			Rcout << *pj << std::endl;
-			pj++;
-		}
-		Rcout << std::endl;
-	}
-
-	*/
-
 
 };

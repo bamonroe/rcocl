@@ -23,7 +23,6 @@ using namespace Rcpp;
 //' @param config      A list of configuration items
 //' @param pars        The initial list of directories
 //' @param jump        The jump standard deviations
-//' @param a           The assumed jump probability
 //' @export barker_mcmc
 // [[Rcpp::export]]
 NumericMatrix barker_mcmc
@@ -33,8 +32,7 @@ NumericMatrix barker_mcmc
 	IntegerVector choice,
 	List config,
 	NumericVector init,
-	NumericVector jump,
-	double a
+	NumericVector jump
 )
 {
 	RNGScope scope;
@@ -59,7 +57,8 @@ NumericMatrix barker_mcmc
 	List dlist = config["dlist"];
 	// wwhen to adjust the multiplier
 	int miter = config["miter"];
-
+	// How long before you adjust the jump vector to the standard deviation
+	int burn_sd = config["burn_sd"];
 
 	// Now actually begin initializing the OpenCL stuff
 	// Get all platforms (drivers)
@@ -70,6 +69,7 @@ NumericMatrix barker_mcmc
 		npar,
 		ocl.totalwi,
 		miter,
+		burn_sd,
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -136,7 +136,6 @@ NumericMatrix barker_mcmc
 		ocl.queues[i].finish();
 	}
 
-
 	// Set the array that will hold the likelihoods
 	Dvec ll(&ocl, 1);
 	Dvec par(&ocl, cfg.NPARS);
@@ -153,16 +152,8 @@ NumericMatrix barker_mcmc
 	const int col_extra = 1;
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
-	// This for for reporting
-	int nj_avg[JAVG];
-	for (int i = 0; i < JAVG ; i++)
-	{
-		nj_avg[i] = 0;
-	}
-	int avg_jump = 0;
 
 	Rcout << "@@main: Staring iterations" << std::endl;
-
 	double *v;
 	double *p0, *p1;
 

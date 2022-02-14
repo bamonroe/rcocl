@@ -11,8 +11,8 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // barker_mcmc
-NumericMatrix barker_mcmc(String kernel_code, NumericMatrix dat, IntegerVector choice, List config, NumericVector init, NumericVector jump, double a);
-RcppExport SEXP _rcocl_barker_mcmc(SEXP kernel_codeSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP aSEXP) {
+NumericMatrix barker_mcmc(String kernel_code, NumericMatrix dat, IntegerVector choice, List config, NumericVector init, NumericVector jump);
+RcppExport SEXP _rcocl_barker_mcmc(SEXP kernel_codeSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -22,8 +22,7 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type config(configSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
-    Rcpp::traits::input_parameter< double >::type a(aSEXP);
-    rcpp_result_gen = Rcpp::wrap(barker_mcmc(kernel_code, dat, choice, config, init, jump, a));
+    rcpp_result_gen = Rcpp::wrap(barker_mcmc(kernel_code, dat, choice, config, init, jump));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -46,7 +45,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_rcocl_barker_mcmc", (DL_FUNC) &_rcocl_barker_mcmc, 7},
+    {"_rcocl_barker_mcmc", (DL_FUNC) &_rcocl_barker_mcmc, 6},
     {"_rcocl_prefetch_mcmc", (DL_FUNC) &_rcocl_prefetch_mcmc, 7},
     {NULL, NULL, 0}
 };

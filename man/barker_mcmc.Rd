@@ -4,7 +4,7 @@
 \alias{barker_mcmc}
 \title{Barker's MCMC algorithm}
 \usage{
-barker_mcmc(kernel_code, dat, choice, config, init, jump, a)
+barker_mcmc(kernel_code, dat, choice, config, init, jump)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
@@ -16,8 +16,6 @@ barker_mcmc(kernel_code, dat, choice, config, init, jump, a)
 \item{config}{A list of configuration items}
 
 \item{jump}{The jump standard deviations}
-
-\item{a}{The assumed jump probability}
 
 \item{plat_num}{The platform to run on}
 
