@@ -29,7 +29,7 @@ void barker_points(
 	ravg.update(par, jump_sd, iter, cfg);
 
 	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
-	double scale = 1 * ravg.m;
+	double scale = pow(2.4, 2.0) / cfg.NPARS * ravg.m;
 
 	for (int j = 1; j < cfg.POINTS; j++)
 	{
