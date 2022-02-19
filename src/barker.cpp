@@ -41,7 +41,6 @@ void barker_points(
 
 		for (int i = 0; i < cfg.NPARS ; i++)
 		{
-			//*vj = Rf_runif(*vs - scale * jump_sd.at(i), *vs + scale * jump_sd.at(i));
 			*vj = Rf_rnorm(*vs, scale * jump_sd.at(i));
 
 			vj++;
@@ -61,57 +60,72 @@ void calc_barker(
 	int iter
 )
 {
-	// Which position do we end up at?
-	int jump = -1;
-
 	// A vector to hold the cumulative some of the choice probabilities
 	std::vector<double> aprobs(cfg.POINTS);
 	std::vector<double> ratios(cfg.POINTS);
 
+	// Which position do we end up at?
+	int jump, j, wi;
+	jump = 0;
+
 	// There's only ever 1 jump with barker, we just hope it's a goodie
-	double resolve = Rf_runif(0, 1);
+	double resolve;
 
 	// Get the log-posterior of the current point
-	double l0 = *ll.geti(0);
+	double l0, *li, denom, prev, nz;
+	nz = 0;
 
-	// Now get the sum of the ratios of the proposed to current
-	// We need to grab _all_ the points so we actually need to loop over devices
-	// Also, sum the ratios to get the denominator term
-	int dev = 0;
-	double *li;
-	int j = 0;
-	double denom = 0;
-	for (int dev = 0; dev < ll.ndev; dev++)
+	for (int loop = 0; loop < cfg.POINTS; loop++)
 	{
-		int wi = ll.wi[dev];
-		li = ll.getv(dev);
-		for (int i = 0; i < wi; i++)
-		{
-			ratios.at(j) = exp(*li - l0);
-			denom        += ratios.at(j);
-			li++;
-			j++;
-		}
-	}
 
-	// Calculate the cumulative probabilities for each point
-	// The first point is always 1 over the denominator
-	double prev = 0;
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-		aprobs.at(i) = prev + ratios.at(i) / denom;
-		prev = aprobs.at(i);
+		resolve = Rf_runif(0, 1);
+		denom = 0;
+		l0 = *ll.geti(jump);
 
-		if (resolve < aprobs.at(i) && jump == -1)
+		// Now get the sum of the ratios of the proposed to current
+		// We need to grab _all_ the points so we actually need to loop over devices
+		// Also, sum the ratios to get the denominator term
+		j = 0;
+		for (int dev = 0; dev < ll.ndev; dev++)
 		{
-			jump = i;
-			break;
+			wi = ll.wi[dev];
+			li = ll.getv(dev);
+			for (int i = 0; i < wi; i++)
+			{
+				ratios.at(j) = std::min(exp(*li - l0), 1.0) / double(cfg.POINTS - 1);
+				denom        += ratios.at(j);
+				li++;
+				j++;
+			}
 		}
+
+		// Remove the starting position from the denom
+		denom -= ratios.at(jump);
+		nz += denom / cfg.POINTS;
+
+		// Set the probability of staying equal to 1 minus the probability of going
+		ratios.at(jump) = 1.0 - denom;
+
+		// Calculate the cumulative probabilities for each point
+		// The first point is always 1 over the denominator
+		prev = 0.0;
+		for (int i = 0; i < cfg.POINTS; i++)
+		{
+			aprobs.at(i) = prev + ratios.at(i);
+			prev = aprobs.at(i);
+
+			if (resolve < aprobs.at(i))
+			{
+				jump = i;
+				break;
+			}
+		}
+
 	}
 
 	// Where did we jump
 	path.path = jump;
-	path.nz = 1 - aprobs.at(0);
+	path.nz = nz;
 
 	run_avg.unz(path.nz);
 

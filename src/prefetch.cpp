@@ -191,7 +191,6 @@ NumericMatrix prefetch_mcmc
 	double *p0, *p1;
 
 
-	int skip_adj = -1;
 	double display_ratio = 0.0;
 
 	// And loop through the iterations

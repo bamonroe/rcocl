@@ -10,9 +10,9 @@
 #' @param config      A list of configuration items
 #' @param pars        The initial list of directories
 #' @param jump        The jump standard deviations
-#' @export barker_mcmc
-barker_mcmc <- function(kernel_code, dat, choice, config, init, jump) {
-    .Call('_rcocl_barker_mcmc', PACKAGE = 'rcocl', kernel_code, dat, choice, config, init, jump)
+#' @export gmh_mcmc
+gmh_mcmc <- function(kernel_code, dat, choice, config, init, jump) {
+    .Call('_rcocl_gmh_mcmc', PACKAGE = 'rcocl', kernel_code, dat, choice, config, init, jump)
 }
 
 #' @title Prefetch MCMC algorithm

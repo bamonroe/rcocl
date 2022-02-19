@@ -23,9 +23,9 @@ using namespace Rcpp;
 //' @param config      A list of configuration items
 //' @param pars        The initial list of directories
 //' @param jump        The jump standard deviations
-//' @export barker_mcmc
+//' @export gmh_mcmc
 // [[Rcpp::export]]
-NumericMatrix barker_mcmc
+NumericMatrix gmh_mcmc
 (
 	String kernel_code,
 	NumericMatrix dat,
@@ -36,8 +36,6 @@ NumericMatrix barker_mcmc
 )
 {
 	RNGScope scope;
-	const int show = 0;
-
 
 	// Number of rows in the data
 	int nrows = config["nrows"];
@@ -155,10 +153,6 @@ NumericMatrix barker_mcmc
 
 	Rcout << "@@main: Staring iterations" << std::endl;
 	double *v;
-	double *p0, *p1;
-
-	int skip_adj = -1;
-	double display_ratio = 0.0;
 
 	tracker path;
 
