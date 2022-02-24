@@ -29,7 +29,8 @@ void barker_points(
 	ravg.update(par, jump_sd, iter, cfg);
 
 	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
-	double scale = pow(2.4, 2.0) / cfg.NPARS * ravg.m;
+	double scale = 2.4 / sqrt(cfg.NPARS) * ravg.m;
+	//double scale = ravg.m;
 
 	for (int j = 1; j < cfg.POINTS; j++)
 	{
@@ -75,7 +76,10 @@ void calc_barker(
 	double l0, *li, denom, prev, nz;
 	nz = 0;
 
-	for (int loop = 0; loop < cfg.POINTS; loop++)
+
+	int lnum = cfg.POINTS;
+
+	for (int loop = 0; loop < lnum; loop++)
 	{
 
 		resolve = Rf_runif(0, 1);
@@ -101,7 +105,7 @@ void calc_barker(
 
 		// Remove the starting position from the denom
 		denom -= ratios.at(jump);
-		nz += denom / cfg.POINTS;
+		nz += denom / lnum;
 
 		// Set the probability of staying equal to 1 minus the probability of going
 		ratios.at(jump) = 1.0 - denom;
