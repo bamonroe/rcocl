@@ -14,7 +14,7 @@ typedef std::vector<cl::Buffer> bvec;
 
 using namespace Rcpp;
 
-//' @title Barker's MCMC algorithm
+//' @title Parallel Tempering MCMC
 //' @param kernel_code The code for the kernel
 //' @param plat_num    The platform to run on
 //' @param dev_num     The device number to run on
@@ -23,16 +23,18 @@ using namespace Rcpp;
 //' @param config      A list of configuration items
 //' @param pars        The initial list of directories
 //' @param jump        The jump standard deviations
-//' @export gmh_mcmc
+//' @param lfact       The log-factorial of the number of proposal points
+//' @export par_temp
 // [[Rcpp::export]]
-NumericMatrix gmh_mcmc
+NumericMatrix par_temp
 (
 	String kernel_code,
 	NumericMatrix dat,
 	IntegerVector choice,
 	List config,
 	NumericVector init,
-	NumericVector jump
+	NumericVector jump,
+	double lfact
 )
 {
 	RNGScope scope;
@@ -82,9 +84,11 @@ NumericMatrix gmh_mcmc
 
 	// The output vector
 	n_buffers += 1;
-	// The parameter vector
+	// The parameters vector
 	n_buffers += 1;
 	// The jump_sd vector
+	n_buffers += 1;
+	// The tempering vector
 	n_buffers += 1;
 	// The number of columns of the regular data
 	n_buffers += dat.ncol();
@@ -103,10 +107,12 @@ NumericMatrix gmh_mcmc
 		j = -1;
 		// Add the likelihood column (results / output vector)
 		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
-		// Add column for parameters
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
+		// Add 2 columns for parameters
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_WRITE, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
 		// Add column for jump standard deviations
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY,  sizeof(double) * cfg.NPARS * ocl.work_items[d]);
+		// Add column for tempering parameters
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY,  sizeof(double) * ocl.work_items[d]);
 		// Add the Dat vectors
 		for (int i = 0; i < dat.ncol(); i++)
 		{
@@ -136,23 +142,50 @@ NumericMatrix gmh_mcmc
 
 	// Set the array that will hold the likelihoods
 	Dvec ll(&ocl, 1);
-	Dvec par(&ocl, cfg.NPARS);
+	// The arrary for the parameters
+	Dvec par0(&ocl, cfg.NPARS);
+	// The arrays for the tempering parameters
+	Dvec beta(&ocl, 1);
+	Ivec ivec(&ocl, 1);
+	Ivec jvec(&ocl, 1);
 
 	// Initialize the parameter vector
-	double *par_init = par.geti(0);
+	double *p0_init = par0.geti(0);
 	for (int i = 0; i < cfg.NPARS; i++)
 	{
-		*par_init = init[i];
-		par_init++;
+		*p0_init = init[i];
+
+		p0_init++;
+	}
+
+	// Initialize the i, j, and beta vectors
+	double *b_init;
+	int *i_init, *j_init;
+	int count = 0;
+	for (int i = 0; i < ocl.ndev; i++)
+	{
+		i_init = ivec.getv(i);
+		j_init = jvec.getv(i);
+		b_init = beta.getv(i);
+		for (int j = 0; j < ivec.wi[i]; j++)
+		{
+			*b_init = (double)count / (double)(cfg.POINTS - 1);
+			*i_init = count;
+			*j_init = count;
+
+			b_init++;
+			i_init++;
+			j_init++;
+			count ++;
+		}
 	}
 
 	// Set the numeric vector that will hold all the samples
 	const int col_extra = 1;
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
-
 	Rcout << "@@main: Staring iterations" << std::endl;
-	double *v;
+	double *v0, *b;
 
 	tracker path;
 
@@ -160,14 +193,16 @@ NumericMatrix gmh_mcmc
 	for (int iter = 0; iter < draws; iter++)
 	{
 		// Add the points to the par vector
-		barker_points(par, jump, cfg, run_avg, iter);
+		pt_points(par0, jump, cfg, run_avg, iter);
 
-		// Set the parameter and jump buffers
+		// Set the parameter, jump, and beta buffers
 		for (int i = 0; i < ocl.ndev; i++)
 		{
-			v = par.getv(i);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v);
+			v0 = par0.getv(i);
+			b  = beta.getv(i);
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v0);
 			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], jump.begin());
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][3], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], b);
 		}
 
 		for (int i = 0; i < ocl.ndev; i++)
@@ -192,6 +227,13 @@ NumericMatrix gmh_mcmc
 				0,
 				sizeof(double) * ocl.work_items[i],
 				ll.getv(i));
+
+			// The parameters chosen are int he par0 vector
+			ocl.queues[i].enqueueReadBuffer(buffers[i][1],
+				CL_TRUE,
+				0,
+				sizeof(double) * ocl.work_items[i],
+				par0.getv(i));
 		}
 
 		// Kernel needs to have finished
@@ -201,7 +243,7 @@ NumericMatrix gmh_mcmc
 		}
 
 		// Calculate the next point
-		calc_barker(ll, par, run_avg, cfg, samples, path, iter);
+		pt_calc(ll, par0, beta, run_avg, cfg, samples, path, iter);
 
 		if (adj_jump && iter > cfg.MITER)
 		{
