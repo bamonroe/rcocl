@@ -26,6 +26,22 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// par_temp
+NumericMatrix par_temp(String kernel_code, NumericMatrix dat, IntegerVector choice, List config, NumericVector init, NumericVector jump);
+RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
+    Rcpp::traits::input_parameter< NumericMatrix >::type dat(datSEXP);
+    Rcpp::traits::input_parameter< IntegerVector >::type choice(choiceSEXP);
+    Rcpp::traits::input_parameter< List >::type config(configSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
+    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, dat, choice, config, init, jump));
+    return rcpp_result_gen;
+END_RCPP
+}
 // prefetch_mcmc
 NumericMatrix prefetch_mcmc(String kernel_code, NumericMatrix dat, IntegerVector choice, List config, NumericVector init, NumericVector jump, double a);
 RcppExport SEXP _rcocl_prefetch_mcmc(SEXP kernel_codeSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP aSEXP) {
@@ -46,6 +62,7 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_rcocl_gmh_mcmc", (DL_FUNC) &_rcocl_gmh_mcmc, 6},
+    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 6},
     {"_rcocl_prefetch_mcmc", (DL_FUNC) &_rcocl_prefetch_mcmc, 7},
     {NULL, NULL, 0}
 };

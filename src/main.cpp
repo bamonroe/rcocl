@@ -10,20 +10,15 @@
 #define JAVG 100
 #define __CL_ENABLE_EXCEPTIONS
 
-typedef std::vector<cl::Buffer> bvec;
-
 using namespace Rcpp;
 
 //' @title Parallel Tempering MCMC
 //' @param kernel_code The code for the kernel
-//' @param plat_num    The platform to run on
-//' @param dev_num     The device number to run on
 //' @param dat         The non-choice data
 //' @param choice      The vector of choices
 //' @param config      A list of configuration items
-//' @param pars        The initial list of directories
+//' @param init        The initial parameters
 //' @param jump        The jump standard deviations
-//' @param lfact       The log-factorial of the number of proposal points
 //' @export par_temp
 // [[Rcpp::export]]
 NumericMatrix par_temp
@@ -33,11 +28,11 @@ NumericMatrix par_temp
 	IntegerVector choice,
 	List config,
 	NumericVector init,
-	NumericVector jump,
-	double lfact
+	NumericVector jump
 )
 {
-	RNGScope scope;
+
+	int dbug = 0;
 
 	// Number of rows in the data
 	int nrows = config["nrows"];
@@ -82,13 +77,9 @@ NumericMatrix par_temp
 	// How many buffers
 	int n_buffers = 0;
 
-	// The output vector
-	n_buffers += 1;
+	// The prior and posterior vectors
+	n_buffers += 2;
 	// The parameters vector
-	n_buffers += 1;
-	// The jump_sd vector
-	n_buffers += 1;
-	// The tempering vector
 	n_buffers += 1;
 	// The number of columns of the regular data
 	n_buffers += dat.ncol();
@@ -105,14 +96,12 @@ NumericMatrix par_temp
 	for (int d = 0; d < ocl.ndev; d++)
 	{
 		j = -1;
-		// Add the likelihood column (results / output vector)
+		// Add the prior column
 		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
-		// Add 2 columns for parameters
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_WRITE, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
-		// Add column for jump standard deviations
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY,  sizeof(double) * cfg.NPARS * ocl.work_items[d]);
-		// Add column for tempering parameters
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY,  sizeof(double) * ocl.work_items[d]);
+		// Add the likelihood column
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
+		// Add column for parameters
+		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
 		// Add the Dat vectors
 		for (int i = 0; i < dat.ncol(); i++)
 		{
@@ -140,44 +129,45 @@ NumericMatrix par_temp
 		ocl.queues[i].finish();
 	}
 
+	// Set the array that will hold the prior
+	Dvec prior0(&ocl, 1);
+	Dvec prior1(&ocl, 1);
 	// Set the array that will hold the likelihoods
-	Dvec ll(&ocl, 1);
+	Dvec ll0(&ocl, 1);
+	Dvec ll1(&ocl, 1);
 	// The arrary for the parameters
-	Dvec par0(&ocl, cfg.NPARS);
+	Dvec par0(&ocl, cfg.NPARS); // Initial
+	Dvec par1(&ocl, cfg.NPARS); // Proposed
 	// The arrays for the tempering parameters
-	Dvec beta(&ocl, 1);
-	Ivec ivec(&ocl, 1);
-	Ivec jvec(&ocl, 1);
+	std::vector<double> beta(cfg.POINTS);
 
 	// Initialize the parameter vector
-	double *p0_init = par0.geti(0);
-	for (int i = 0; i < cfg.NPARS; i++)
-	{
-		*p0_init = init[i];
+	double *p0_init, *l0_init, *pr0_init;
 
-		p0_init++;
+	for (int i = 0; i < cfg.POINTS; i++)
+	{
+		p0_init  = par0.geti(i);
+		// likelihood
+		l0_init  = ll0.geti(i);
+		// prior
+		pr0_init = prior0.geti(i);
+		for (int j = 0; j < cfg.NPARS; j++)
+		{
+			*p0_init = init[j];
+			p0_init++;
+		}
+
+		*l0_init  = -99999999.9;
+		*pr0_init = -99999999.9;
+
+		l0_init++;
+		pr0_init++;
 	}
 
-	// Initialize the i, j, and beta vectors
-	double *b_init;
-	int *i_init, *j_init;
-	int count = 0;
-	for (int i = 0; i < ocl.ndev; i++)
+	// Initialize and beta vectors
+	for (int i = 0; i < cfg.POINTS; i++)
 	{
-		i_init = ivec.getv(i);
-		j_init = jvec.getv(i);
-		b_init = beta.getv(i);
-		for (int j = 0; j < ivec.wi[i]; j++)
-		{
-			*b_init = (double)count / (double)(cfg.POINTS - 1);
-			*i_init = count;
-			*j_init = count;
-
-			b_init++;
-			i_init++;
-			j_init++;
-			count ++;
-		}
+		beta[i] = (double)i / (double)(cfg.POINTS - 1);
 	}
 
 	// Set the numeric vector that will hold all the samples
@@ -185,7 +175,7 @@ NumericMatrix par_temp
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
 	Rcout << "@@main: Staring iterations" << std::endl;
-	double *v0, *b;
+	double *v0;
 
 	tracker path;
 
@@ -193,16 +183,18 @@ NumericMatrix par_temp
 	for (int iter = 0; iter < draws; iter++)
 	{
 		// Add the points to the par vector
-		pt_points(par0, jump, cfg, run_avg, iter);
+		pt_points(
+			par0, par1,
+			jump,
+			cfg,
+			run_avg,
+			iter);
 
-		// Set the parameter, jump, and beta buffers
+		// Set the parameter buffer
 		for (int i = 0; i < ocl.ndev; i++)
 		{
-			v0 = par0.getv(i);
-			b  = beta.getv(i);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][1], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v0);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], jump.begin());
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][3], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], b);
+			v0 = par1.getv(i);
+			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v0);
 		}
 
 		for (int i = 0; i < ocl.ndev; i++)
@@ -222,18 +214,19 @@ NumericMatrix par_temp
 		// Read result from GPU to here - blocking
 		for (int i = 0; i < ocl.ndev; i++)
 		{
+			// First the prior
 			ocl.queues[i].enqueueReadBuffer(buffers[i][0],
 				CL_TRUE,
 				0,
 				sizeof(double) * ocl.work_items[i],
-				ll.getv(i));
+				prior1.getv(i));
 
-			// The parameters chosen are int he par0 vector
+			// Then the likelihood
 			ocl.queues[i].enqueueReadBuffer(buffers[i][1],
 				CL_TRUE,
 				0,
 				sizeof(double) * ocl.work_items[i],
-				par0.getv(i));
+				ll1.getv(i));
 		}
 
 		// Kernel needs to have finished
@@ -243,7 +236,10 @@ NumericMatrix par_temp
 		}
 
 		// Calculate the next point
-		pt_calc(ll, par0, beta, run_avg, cfg, samples, path, iter);
+		pt_calc(ll0, ll1,
+				prior0, prior1,
+				par0, par1,
+				beta, run_avg, cfg, samples, path, iter);
 
 		if (adj_jump && iter > cfg.MITER)
 		{
@@ -252,9 +248,6 @@ NumericMatrix par_temp
 
 		Rcout << "@@main: iter " << iter
 		<< " \tsd[" << show_sd << "]: " << jump.at(show_sd)
-		<< " \tpath: " << path.path
-		<< " \tnz: " << path.nz
-		<< " \tnz_avg: " << run_avg.nz_avg
 		<< " \tmult: " << run_avg.m
 		<< std::endl;
 	}

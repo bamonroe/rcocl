@@ -16,41 +16,49 @@ typedef NumericMatrix nmat;
 // problem dependent.
 void pt_points(
 	Dvec &par0,
+	Dvec &par1,
 	nvec &jump_sd,
 	bconf &cfg,
 	rvar &ravg,
 	int iter
 )
 {
-	// Pointer to the current node for ease
-	double *base = par0.geti(0);
-	double *v0;
+	// Pointers to the current and proposed points
+	double *v0, *v1;
 
 	ravg.update(par0, jump_sd, iter, cfg);
 
 	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
-	double scale = 2.4 / sqrt(cfg.NPARS) * ravg.m;
-	//double scale = ravg.m;
+	double s;
+	s = ravg.m;
+	s = 1;
+	double scale = 2.4 / sqrt(cfg.NPARS) * s;
+	//scale = 1;
 
-	for (int j = 1; j < cfg.POINTS; j++)
+	for (int j = 0; j < cfg.POINTS; j++)
 	{
-		// Get a point to the start of the work-item's range
+		// Get a pointer to the start of the work-item's range
 		v0 = par0.geti(j);
+		v1 = par1.geti(j);
 
 		for (int i = 0; i < cfg.NPARS ; i++)
 		{
-			*v0 = Rf_rnorm(*v0, scale * jump_sd.at(i));
-
+			*v1 = Rf_rnorm(*v0, scale * jump_sd.at(i));
 			v0++;
+			v1++;
 		}
 
 	}
 };
 
 void pt_calc(
-	Dvec &ll,
-	Dvec &par,
-	Dvec &beta,
+	Dvec &ll0,
+	Dvec &ll1,
+	Dvec &prior0,
+	Dvec &prior1,
+	Dvec &par0,
+	Dvec &par1,
+	std::vector<double> &beta,
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,
@@ -58,6 +66,8 @@ void pt_calc(
 	int iter
 )
 {
+	int dbug = 0;
+
 	// A vector to hold the cumulative some of the choice probabilities
 	std::vector<double> aprobs(cfg.POINTS);
 	std::vector<double> ratios(cfg.POINTS);
@@ -70,77 +80,145 @@ void pt_calc(
 	double resolve;
 
 	// Get the log-posterior of the current point
-	double l0, *li, denom, prev, nz;
+	double *l0, *l1, *p0, *p1, *x0, *x1, b;
+	double denom, prev, nz;
 	nz = 0;
 
-	int lnum = cfg.POINTS;
+	double post0, post1;
+	double ratio;
 
-	for (int loop = 0; loop < lnum; loop++)
+	// The first loop, we advance the chain for the local exploration
+	for (int loop = 0; loop < cfg.POINTS; loop++)
 	{
 		resolve = Rf_runif(0, 1);
 		denom = 0;
-		l0 = *ll.geti(jump);
+		// Parameters
+		x0 = par0.geti(loop);
+		x1 = par1.geti(loop);
 
-		// Now get the sum of the ratios of the proposed to current
-		// We need to grab _all_ the points so we actually need to loop over devices
-		// Also, sum the ratios to get the denominator term
-		j = 0;
-		for (int dev = 0; dev < ll.ndev; dev++)
+		// Prior
+		p0 = prior0.geti(loop);
+		p1 = prior1.geti(loop);
+
+		// Likelihood
+		l0 = ll0.geti(loop);
+		l1 = ll1.geti(loop);
+
+		// Tempering parameter
+		b = beta[loop];
+
+		// We only temper the likelihood
+		// Also, the likelihood and prior are logged - so we do multiplication,
+		// not powers
+		post0 = b * *l0 + *p0;
+		post1 = b * *l1 + *p1;
+
+		//Rcout << "Post0:  " << post0 << std::endl;
+		//Rcout << "Post1:  " << post1 << std::endl;
+
+		// The ratio
+		ratio = std::exp(post1 - post0);
+		ratio = std::min(ratio, 1.0);
+
+		//Rcout << "Ratio:  " << ratio << std::endl;
+
+		// Very regular MHMC operation here
+		if (ratio > resolve)
 		{
-			wi = ll.wi[dev];
-			li = ll.getv(dev);
-			for (int i = 0; i < wi; i++)
-			{
-				ratios.at(j) = std::min(exp(*li - l0), 1.0) / double(cfg.POINTS - 1);
-				denom        += ratios.at(j);
-				li++;
-				j++;
-			}
+			*p0 = *p1;
+			*l0 = *l1;
+				for (int i = 0; i < cfg.NPARS; i++)
+				{
+					*x0 = *x1;
+					x0++;
+					x1++;
+				}
 		}
-
-		// Remove the starting position from the denom
-		denom -= ratios.at(jump);
-		nz    += denom / lnum;
-
-		// Set the probability of staying equal to 1 minus the probability of going
-		ratios.at(jump) = 1.0 - denom;
-
-		// Calculate the cumulative probabilities for each point
-		// The first point is always 1 over the denominator
-		prev = 0.0;
-		for (int i = 0; i < cfg.POINTS; i++)
-		{
-			aprobs.at(i) = prev + ratios.at(i);
-			prev = aprobs.at(i);
-
-			if (resolve < aprobs.at(i))
-			{
-				jump = i;
-				break;
-			}
-		}
-
 	}
 
-	// Where did we jump
-	path.path = jump;
-	path.nz = nz;
+	// Store the result of the final point column as the sample taken
+	// Prior
+	p0 = prior0.geti(cfg.POINTS - 1);
+	// Likelihood
+	l0 = ll0.geti(cfg.POINTS - 1);
+	// Parameter
+	x0 = par0.geti(cfg.POINTS - 1);
 
-	run_avg.unz(path.nz);
-
-	// Update the samples, and par for the jumped to position
-	samples.at(iter, 0) = *ll.geti(jump);
-
-	double *p0 = par.geti(0);
-	double *pj = par.geti(jump);
-
+	// Store the posterior - without the tempering
+	samples.at(iter, 0) = *p0 + *l0;
 	for (int i = 0; i < cfg.NPARS; i++)
 	{
-		*p0 = *pj;
-		samples.at(iter, i + 1) = *pj;
+		// Store the parameters
+		samples.at(iter, i + 1) = *x0;
+		x0++;
+	}
 
-		p0++;
-		pj++;
+
+	double a0, a1, alpha;
+	double xx0, xx1, like0, like1, pp0, pp1, b0, b1;
+
+
+	// Now we need to do the communication phase.
+	// We need to alternate between evens and odds
+	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
+	{
+		resolve = Rf_runif(0, 1);
+
+		// Prior
+		p0 = prior0.geti(i);
+		p1 = prior0.geti(i + 1);
+		// Likelihood
+		l0 = ll0.geti(i);
+		l1 = ll0.geti(i + 1);
+		// Parameter
+		x0 = par0.geti(i);
+		x1 = par0.geti(i + 1);
+
+		// Tempering parameter
+		b0 = beta[i];
+		b1 = beta[i + 1];
+
+		a0  = b1 - b0;
+		a1 = (-*l1) - (-*l0);
+
+		alpha = a0 * a1;
+		alpha = std::exp(alpha);
+		alpha = std::min(1.0, alpha);
+
+		//alpha = 0.0;
+
+		// Check if we swap
+		if (alpha > resolve)
+		{
+
+			// Swap the parameters
+			for (int j = 0; j < cfg.NPARS; j++)
+			{
+				xx0 = *x0;
+				xx1 = *x1;
+
+				*x0 = xx1;
+				*x1 = xx0;
+
+				// Increment the pointers
+				x0++;
+				x1++;
+			}
+
+			// Swap the likelihoods
+			like0 = *l0;
+			like1 = *l1;
+			*l0 = like1;
+			*l1 = like0;
+
+
+			// Swap the priors
+			pp0 = *p0;
+			pp1 = *p1;
+			*p0 = pp1;
+			*p1 = pp0;
+
+		}
 	}
 
 };

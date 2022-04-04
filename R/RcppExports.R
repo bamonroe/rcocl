@@ -15,6 +15,18 @@ gmh_mcmc <- function(kernel_code, dat, choice, config, init, jump) {
     .Call('_rcocl_gmh_mcmc', PACKAGE = 'rcocl', kernel_code, dat, choice, config, init, jump)
 }
 
+#' @title Parallel Tempering MCMC
+#' @param kernel_code The code for the kernel
+#' @param dat         The non-choice data
+#' @param choice      The vector of choices
+#' @param config      A list of configuration items
+#' @param init        The initial parameters
+#' @param jump        The jump standard deviations
+#' @export par_temp
+par_temp <- function(kernel_code, dat, choice, config, init, jump) {
+    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, dat, choice, config, init, jump)
+}
+
 #' @title Prefetch MCMC algorithm
 #' @param kernel_code The code for the kernel
 #' @param plat_num    The platform to run on

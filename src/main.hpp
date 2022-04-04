@@ -6,6 +6,7 @@ using namespace Rcpp;
 
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
+typedef std::vector<cl::Buffer> bvec;
 
 // @struct A Node of the binary tree
 // @var id Where this node sits in the nodes vector - potentially good to keep track of
@@ -188,9 +189,16 @@ public:
 						contexts[n],
 						sources)
 				);
-				if (programs[n].build() != CL_SUCCESS)
+				int build_code = programs[n].build();
+				if (build_code != CL_SUCCESS)
 				{
 					Rcout << "Error building for platform " << i << " device " << k << std::endl;
+					Rcout << "Error Code: " << build_code << std::endl;
+
+					std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
+					Rcout << buildlog << std::endl;
+					
+
 					exit(1);
 				}
 				// Make the queue for this device
@@ -481,6 +489,7 @@ void barker_points(
 
 void pt_points(
 	Dvec &par0,
+	Dvec &par1,
 	nvec &jump_sd,
 	bconf &cfg,
 	rvar &ravg,
@@ -488,13 +497,16 @@ void pt_points(
 );
 
 void pt_calc(
-	Dvec &ll,
-	Dvec &par,
-	Dvec &beta,
+	Dvec &ll0,
+	Dvec &ll1,
+	Dvec &prior0,
+	Dvec &prior1,
+	Dvec &par0,
+	Dvec &par1,
+	std::vector<double> &beta,
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,
 	tracker &path,
 	int iter
 );
-
