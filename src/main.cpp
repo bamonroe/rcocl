@@ -247,8 +247,8 @@ NumericMatrix par_temp
 		}
 
 		Rcout << "@@main: iter " << iter
+		<< " \tpar[" << show_sd << "]: " << samples.at(iter, show_sd + 1)
 		<< " \tsd[" << show_sd << "]: " << jump.at(show_sd)
-		<< " \tmult: " << run_avg.m
 		<< std::endl;
 	}
 
