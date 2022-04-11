@@ -33,8 +33,8 @@ void pt_points(
 	double s;
 	s = ravg.m;
 	s = 2;
-	double scale = s * 2.4 / (sqrt(cfg.NPARS) * sqrt(cfg.POINTS));
-	scale = 2.4 / sqrt(cfg.NPARS);
+	double scale = s * 2.4 / (sqrt(cfg.NPARS) + sqrt(cfg.POINTS));
+	//scale = 2.4 / sqrt(cfg.NPARS);
 	//scale = 1;
 
 	for (int j = 0; j < cfg.POINTS; j++)
