@@ -1,6 +1,7 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
 #include <unistd.h>
+#include <limits>
 
 // Only define if needed
 #ifndef maindef
@@ -157,8 +158,8 @@ NumericMatrix par_temp
 			p0_init++;
 		}
 
-		*l0_init  = -99999999.9;
-		*pr0_init = -99999999.9;
+		*l0_init  = std::numeric_limits<double>::lowest();
+		*pr0_init = std::numeric_limits<double>::lowest();
 
 		l0_init++;
 		pr0_init++;
@@ -247,6 +248,7 @@ NumericMatrix par_temp
 		}
 
 		Rcout << "@@main: iter " << iter
+		<< " \tpost: " << samples.at(iter, 0)
 		<< " \tpar[" << show_sd << "]: " << samples.at(iter, show_sd + 1)
 		<< " \tsd[" << show_sd << "]: " << jump.at(show_sd)
 		<< std::endl;

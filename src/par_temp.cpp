@@ -1,5 +1,6 @@
 #include <Rcpp.h>
 #include <unistd.h>
+#include <omp.h>
 
 // Only define if needed
 #ifndef maindef
@@ -31,8 +32,9 @@ void pt_points(
 	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
 	double s;
 	s = ravg.m;
-	s = 1;
-	double scale = 2.4 / sqrt(cfg.NPARS) * s;
+	s = 2;
+	double scale = s * 2.4 / (sqrt(cfg.NPARS) * sqrt(cfg.POINTS));
+	scale = 2.4 / sqrt(cfg.NPARS);
 	//scale = 1;
 
 	for (int j = 0; j < cfg.POINTS; j++)
@@ -87,37 +89,41 @@ void pt_calc(
 	double post0, post1;
 	double ratio;
 
+	NumericVector resolve0 = runif(cfg.POINTS);
+	NumericVector resolve1 = runif(cfg.POINTS);
+
 	// The first loop, we advance the chain for the local exploration
+	#pragma omp parallel for
 	for (int loop = 0; loop < cfg.POINTS; loop++)
 	{
-		resolve = Rf_runif(0, 1);
-		denom = 0;
+		double resolve = resolve0.at(loop);
+		double denom = 0;
 		// Parameters
-		x0 = par0.geti(loop);
-		x1 = par1.geti(loop);
+		double *x0 = par0.geti(loop);
+		double *x1 = par1.geti(loop);
 
 		// Prior
-		p0 = prior0.geti(loop);
-		p1 = prior1.geti(loop);
+		double *p0 = prior0.geti(loop);
+		double *p1 = prior1.geti(loop);
 
 		// Likelihood
-		l0 = ll0.geti(loop);
-		l1 = ll1.geti(loop);
+		double *l0 = ll0.geti(loop);
+		double *l1 = ll1.geti(loop);
 
 		// Tempering parameter
-		b = beta[loop];
+		double b = beta[loop];
 
 		// We only temper the likelihood
 		// Also, the likelihood and prior are logged - so we do multiplication,
 		// not powers
-		post0 = b * *l0 + *p0;
-		post1 = b * *l1 + *p1;
+		double post0 = b * *l0 + *p0;
+		double post1 = b * *l1 + *p1;
 
 		//Rcout << "Post0:  " << post0 << std::endl;
 		//Rcout << "Post1:  " << post1 << std::endl;
 
 		// The ratio
-		ratio = std::exp(post1 - post0);
+		double ratio = std::exp(post1 - post0);
 		ratio = std::min(ratio, 1.0);
 
 		//Rcout << "Ratio:  " << ratio << std::endl;
@@ -154,34 +160,31 @@ void pt_calc(
 	}
 
 
-	double a0, a1, alpha;
-	double xx0, xx1, like0, like1, pp0, pp1, b0, b1;
-
-
 	// Now we need to do the communication phase.
 	// We need to alternate between evens and odds
+	#pragma omp parallel for
 	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
 	{
-		resolve = Rf_runif(0, 1);
+		double resolve = resolve1.at(i);
 
 		// Prior
-		p0 = prior0.geti(i);
-		p1 = prior0.geti(i + 1);
+		double *p0 = prior0.geti(i);
+		double *p1 = prior0.geti(i + 1);
 		// Likelihood
-		l0 = ll0.geti(i);
-		l1 = ll0.geti(i + 1);
+		double *l0 = ll0.geti(i);
+		double *l1 = ll0.geti(i + 1);
 		// Parameter
-		x0 = par0.geti(i);
-		x1 = par0.geti(i + 1);
+		double *x0 = par0.geti(i);
+		double *x1 = par0.geti(i + 1);
 
 		// Tempering parameter
-		b0 = beta[i];
-		b1 = beta[i + 1];
+		double b0 = beta[i];
+		double b1 = beta[i + 1];
 
-		a0  = b1 - b0;
-		a1 = (-*l1) - (-*l0);
+		double a0  = b1 - b0;
+		double a1 = (-*l1) - (-*l0);
 
-		alpha = a0 * a1;
+		double alpha = a0 * a1;
 		alpha = std::exp(alpha);
 		alpha = std::min(1.0, alpha);
 
@@ -194,8 +197,8 @@ void pt_calc(
 			// Swap the parameters
 			for (int j = 0; j < cfg.NPARS; j++)
 			{
-				xx0 = *x0;
-				xx1 = *x1;
+				double xx0 = *x0;
+				double xx1 = *x1;
 
 				*x0 = xx1;
 				*x1 = xx0;
@@ -206,15 +209,15 @@ void pt_calc(
 			}
 
 			// Swap the likelihoods
-			like0 = *l0;
-			like1 = *l1;
+			double like0 = *l0;
+			double like1 = *l1;
 			*l0 = like1;
 			*l1 = like0;
 
 
 			// Swap the priors
-			pp0 = *p0;
-			pp1 = *p1;
+			double pp0 = *p0;
+			double pp1 = *p1;
 			*p0 = pp1;
 			*p1 = pp0;
 
