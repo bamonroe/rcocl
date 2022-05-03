@@ -7,6 +7,7 @@ using namespace Rcpp;
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
 typedef std::vector<cl::Buffer> bvec;
+class Dvec;
 
 // @struct A Node of the binary tree
 // @var id Where this node sits in the nodes vector - potentially good to keep track of
@@ -92,9 +93,10 @@ private:
 	std::vector<std::vector<cl::Device>> all_devs;
 	std::vector<cl::Device*>             devices;
 	cl::Program::Sources                 sources;
-	std::vector<std::vector<cl::Buffer>> buffers;
+	int buf_num;
 
 public:
+	std::vector<std::vector<cl::Buffer>> buffers;
 	std::vector<cl::Context>             contexts;
 	std::vector<cl::CommandQueue>        queues;
 	std::vector<int>                     work_items;
@@ -214,6 +216,40 @@ public:
 		// Make the vector of kernsl
 		kernels = std::vector<cl::Kernel>(ndev);
 	}
+
+	// Finish all queues
+	void finish() 
+	{
+		for (int i = 0; i < (*this).ndev; i++)
+		{
+			(*this).queues[i].finish();
+		}
+	}
+
+	void run_kernel(std::string kernel_name, std::vector<bvec>& buffers)
+	{
+
+		for (int i = 0; i < (*this).ndev; i++)
+		{
+			// Run the kernel
+			(*this).kernels[i] = cl::Kernel((*this).programs[i], kernel_name.c_str());
+			for (int j = 0; j < (int)buffers[i].size() ; j++)
+			{
+				(*this).kernels[i].setArg(j, buffers[i][j]);
+			}
+			(*this).queues[i].enqueueNDRangeKernel((*this).kernels[i],
+				cl::NullRange,
+				cl::NDRange((*this).work_items[i]),
+				cl::NullRange);
+		}
+	}
+
+	void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi);
+	void read_buffer(Dvec& out, int bnum, std::string type, int nelem, bool times_wi);
+	template <typename T>
+	void OclHandler::write_buffer(T in, int bnum, std::string type, int nelem, bool times_wi);
+
+
 };
 
 class Dvec
@@ -266,6 +302,13 @@ class Dvec
 			}
 			// Return a pointer in the correct vector for the beginning of work item 'wi'
 			return &val[i][(wi - w) * m];
+		}
+
+		// Get the pointer the position in the correct vector that corresponds
+		// to work item 'wi'
+		double at(int wi)
+		{
+			return(*geti(wi));
 		}
 
 		// Get the pointer to the beginning of the vector associated with device 'di'
@@ -335,6 +378,98 @@ class Ivec
 		}
 
 };
+
+// Some additional method definitions
+void OclHandler::make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
+{
+	// Some are ints, some are doubles
+	int size;
+	if (type == "double")
+	{
+		size = sizeof(double);
+	} else if (type == "int")
+	{
+		size = sizeof(int);
+	}
+
+	int twi;
+
+	for (int d = 0; d < (*this).ndev; d++)
+	{
+		// Some buffers need dev-specific sizes
+		twi = times_wi ? (*this).work_items[d] : 1;
+		// Make the buffer
+		(*this).buffers[d].push_back(
+			cl::Buffer((*this).contexts[d], cl_mem, nelem * size * twi)
+		);
+	}
+
+}
+
+void OclHandler::read_buffer(Dvec& out, int bnum, std::string type, int nelem, bool times_wi)
+{
+	// Some are ints, some are doubles
+	int size;
+	if (type == "double")
+	{
+		size = sizeof(double);
+	} else if (type == "int")
+	{
+		size = sizeof(int);
+	}
+
+	int twi;
+	for (int d = 0; d < (*this).ndev; d++)
+	{
+
+		// Some buffers need dev-specific sizes
+		twi = times_wi ? (*this).work_items[d] : 1;
+		(*this).queues[d].enqueueReadBuffer((*this).buffers[d][bnum],
+			CL_TRUE,
+			0,
+			nelem * size * twi,
+			out.getv(d));
+	}
+}
+
+double* get_ptr(Dvec& in, int d)
+{
+	return (in.getv(d));
+}
+
+
+double* get_ptr(double* in, int d)
+{
+	return (in);
+}
+
+
+template <typename T>
+void OclHandler::write_buffer(T in, int bnum, std::string type, int nelem, bool times_wi)
+{
+	// Some are ints, some are doubles
+	int size;
+	if (type == "double")
+	{
+		size = sizeof(double);
+	} else if (type == "int")
+	{
+		size = sizeof(int);
+	}
+
+	int twi;
+	for (int d = 0; d < (*this).ndev; d++)
+	{
+	// Some buffers need dev-specific sizes
+		twi = times_wi ? (*this).work_items[d] : 1;
+		(*this).queues[d].enqueueWriteBuffer((*this).buffers[d][bnum],
+			CL_FALSE,
+			0,
+			nelem * size * twi,
+			get_ptr(in, d));
+	}
+}
+
 
 void gen_tree(
 	const int show,
@@ -503,7 +638,7 @@ void pt_calc(
 	Dvec &prior1,
 	Dvec &par0,
 	Dvec &par1,
-	std::vector<double> &beta,
+	Dvec &beta,
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,

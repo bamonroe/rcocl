@@ -94,25 +94,25 @@ NumericMatrix par_temp
 	// Initialize the buffers, j will keep track of the full index
 	int j;
 
+	// Add the prior column
+	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
+	// Add the likelihood column
+	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
+	// Add column for parameters
+	ocl.make_buffer(CL_MEM_READ_ONLY, "double", cfg.NPARS, true);
+
+	// Add the double vectors, and write them
+	for (int i = 0; i < dat.ncol(); i++)
+	{
+		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
+
+	}
+	// Add the int vectors
+	ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
+
+
 	for (int d = 0; d < ocl.ndev; d++)
 	{
-		j = -1;
-		// Add the prior column
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
-		// Add the likelihood column
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_WRITE_ONLY, sizeof(double) * ocl.work_items[d]);
-		// Add column for parameters
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * cfg.NPARS * ocl.work_items[d]);
-		// Add the Dat vectors
-		for (int i = 0; i < dat.ncol(); i++)
-		{
-			buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(double) * nrows);
-		}
-		// Add the choice column
-		buff[++j] = cl::Buffer(ocl.contexts[d], CL_MEM_READ_ONLY, sizeof(int) * nrows);
-		// Add this set of buffers to this device
-		buffers[d] = buff;
-
 		// Copy over some of the data
 		// The regular data
 		for (int i = 0; i < dat.ncol() ; i++)
@@ -125,10 +125,7 @@ NumericMatrix par_temp
 	}
 
 	// Everything up to here needs to have finished
-	for (int i = 0; i < ocl.ndev; i++)
-	{
-		ocl.queues[i].finish();
-	}
+	ocl.finish();
 
 	// Set the array that will hold the prior
 	Dvec prior0(&ocl, 1);
@@ -197,49 +194,17 @@ NumericMatrix par_temp
 			iter);
 
 		// Set the parameter buffer
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			v0 = par1.getv(i);
-			ocl.queues[i].enqueueWriteBuffer(buffers[i][2], CL_FALSE, 0, sizeof(double) * cfg.NPARS * ocl.work_items[i], v0);
-		}
+		ocl.write_buffer(par1, 2, "double", cfg.NPARS, true);
 
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			// Run the kernel
-			ocl.kernels[i] = cl::Kernel(ocl.programs[i], kernel_name.c_str());
-			for (int j = 0; j < (int)buffers[i].size() ; j++)
-			{
-				ocl.kernels[i].setArg(j, buffers[i][j]);
-			}
-			ocl.queues[i].enqueueNDRangeKernel(ocl.kernels[i],
-				cl::NullRange,
-				cl::NDRange(ocl.work_items[i]),
-				cl::NullRange);
-		}
+		// Run the kernel on all devices
+		ocl.run_kernel(kernel_name, buffers);
 
-		// Read result from GPU to here - blocking
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			// First the prior
-			ocl.queues[i].enqueueReadBuffer(buffers[i][0],
-				CL_TRUE,
-				0,
-				sizeof(double) * ocl.work_items[i],
-				prior1.getv(i));
-
-			// Then the likelihood
-			ocl.queues[i].enqueueReadBuffer(buffers[i][1],
-				CL_TRUE,
-				0,
-				sizeof(double) * ocl.work_items[i],
-				ll1.getv(i));
-		}
+		// Read result from GPU to here
+		ocl.read_buffer(prior1, 0, "double", 1, true);
+		ocl.read_buffer(ll1,    1, "double", 1, true);
 
 		// Kernel needs to have finished
-		for (int i = 0; i < ocl.ndev; i++)
-		{
-			ocl.queues[i].finish();
-		}
+		ocl.finish();
 
 		// Calculate the next point
 		pt_calc(ll0, ll1,

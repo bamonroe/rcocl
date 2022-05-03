@@ -60,7 +60,7 @@ void pt_calc(
 	Dvec &prior1,
 	Dvec &par0,
 	Dvec &par1,
-	std::vector<double> &beta,
+	Dvec &beta,
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,
@@ -111,7 +111,7 @@ void pt_calc(
 		double *l1 = ll1.geti(loop);
 
 		// Tempering parameter
-		double b = beta[loop];
+		double b = beta.at(loop);
 
 		// We only temper the likelihood
 		// Also, the likelihood and prior are logged - so we do multiplication,
@@ -178,8 +178,8 @@ void pt_calc(
 		double *x1 = par0.geti(i + 1);
 
 		// Tempering parameter
-		double b0 = beta[i];
-		double b1 = beta[i + 1];
+		double b0 = beta.at(i);
+		double b1 = beta.at(i + 1);
 
 		double a0  = b1 - b0;
 		double a1 = (-*l1) - (-*l0);
