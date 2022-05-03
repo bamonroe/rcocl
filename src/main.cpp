@@ -139,36 +139,41 @@ NumericMatrix par_temp
 	// The arrary for the parameters
 	Dvec par0(&ocl, cfg.NPARS); // Initial
 	Dvec par1(&ocl, cfg.NPARS); // Proposed
+
 	// The arrays for the tempering parameters
-	std::vector<double> beta(cfg.POINTS);
+	Dvec beta(&ocl, 1);
 
 	// Initialize the parameter vector
-	double *p0_init, *l0_init, *pr0_init;
+	double *p0_init, *l0_init, *pr0_init, *beta_init;
 
 	for (int i = 0; i < cfg.POINTS; i++)
 	{
+		// Parameter
 		p0_init  = par0.geti(i);
 		// likelihood
 		l0_init  = ll0.geti(i);
 		// prior
 		pr0_init = prior0.geti(i);
+		// beta
+		beta_init = beta.geti(i);
+
+		// Initialize the parameters
 		for (int j = 0; j < cfg.NPARS; j++)
 		{
 			*p0_init = init[j];
 			p0_init++;
 		}
 
+		// Set prior and posterior to lowest possible values
 		*l0_init  = std::numeric_limits<double>::lowest();
 		*pr0_init = std::numeric_limits<double>::lowest();
 
+		// Set the Beta parameters to a mesh grid
+		*beta_init = (double)i / (double)(cfg.POINTS - 1);
+
 		l0_init++;
 		pr0_init++;
-	}
-
-	// Initialize and beta vectors
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-		beta[i] = (double)i / (double)(cfg.POINTS - 1);
+		beta_init++;
 	}
 
 	// Set the numeric vector that will hold all the samples
