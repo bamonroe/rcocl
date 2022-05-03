@@ -65,26 +65,13 @@ void pt_calc(
 	int iter
 )
 {
-	int dbug = 0;
 
 	// A vector to hold the cumulative some of the choice probabilities
 	std::vector<double> aprobs(cfg.POINTS);
 	std::vector<double> ratios(cfg.POINTS);
 
-	// Which position do we end up at?
-	int jump, j, wi;
-	jump = 0;
-
-	// There's only ever 1 jump with barker, we just hope it's a goodie
-	double resolve;
-
 	// Get the log-posterior of the current point
-	double *l0, *l1, *p0, *p1, *x0, *x1, b;
-	double denom, prev, nz;
-	nz = 0;
-
-	double post0, post1;
-	double ratio;
+	double *l0, *p0, *x0;
 
 	NumericVector resolve0 = runif(cfg.POINTS);
 	NumericVector resolve1 = runif(cfg.POINTS);
@@ -94,7 +81,7 @@ void pt_calc(
 	for (int loop = 0; loop < cfg.POINTS; loop++)
 	{
 		double resolve = resolve0.at(loop);
-		double denom = 0;
+
 		// Parameters
 		double *x0 = par0.geti(loop);
 		double *x1 = par1.geti(loop);

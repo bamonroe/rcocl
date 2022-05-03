@@ -32,8 +32,6 @@ NumericMatrix par_temp
 )
 {
 
-	int dbug = 0;
-
 	// Number of rows in the data
 	int nrows = config["nrows"];
 	// Number of parameters
@@ -141,7 +139,6 @@ NumericMatrix par_temp
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
 	Rcout << "@@main: Staring iterations" << std::endl;
-	double *v0;
 
 	tracker path;
 
