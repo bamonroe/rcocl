@@ -8,7 +8,6 @@
 #include "main.hpp"
 #endif
 
-#define JAVG 100
 #define __CL_ENABLE_EXCEPTIONS
 
 using namespace Rcpp;
@@ -70,9 +69,6 @@ NumericMatrix par_temp
 
 	// Keep track of running average of the acceptance ratio
 	rvar run_avg(cfg);
-
-	// Make an array of the nodes that will be used
-	std::vector<node> nodes(cfg.POINTS);
 
 	// Add the prior column
 	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);

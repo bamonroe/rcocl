@@ -12,9 +12,6 @@ using namespace Rcpp;
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
 
-// Add points to the node
-// I've separated this out from the get_tree function because this is kinda
-// problem dependent.
 void pt_points(
 	Dvec &par0,
 	Dvec &par1,
