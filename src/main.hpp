@@ -95,6 +95,15 @@ private:
 	cl::Program::Sources                 sources;
 	int buf_num;
 
+	// Functions to get pointers dynamically
+	double* get_ptr(Dvec& in,   int d);
+	double* get_ptr(double* in, int d);
+	int*    get_ptr(int* in,    int d);
+	// Functions to get sizes for read/writing to buffers dynamically
+	int     get_size(Dvec& in);
+	int     get_size(double* in);
+	int     get_size(int* in);
+
 public:
 	std::vector<std::vector<cl::Buffer>> buffers;
 	std::vector<cl::Context>             contexts;
@@ -226,7 +235,7 @@ public:
 		}
 	}
 
-	void run_kernel(std::string kernel_name, std::vector<bvec>& buffers)
+	void run_kernel(std::string kernel_name)
 	{
 
 		for (int i = 0; i < (*this).ndev; i++)
@@ -245,10 +254,18 @@ public:
 	}
 
 	void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi);
-	void read_buffer(Dvec& out, int bnum, std::string type, int nelem, bool times_wi);
-	template <typename T>
-	void OclHandler::write_buffer(T in, int bnum, std::string type, int nelem, bool times_wi);
+	template <typename T>void  read_buffer(T out, int bnum, int nelem, bool times_wi);
+	template <typename T> void write_buffer(T in, int bnum, int nelem, bool times_wi);
 
+	int bnum()
+	{
+		return((*this).buffers[0].size());
+	}
+
+	int bi()
+	{
+		return(bnum() - 1);
+	}
 
 };
 
@@ -380,6 +397,14 @@ class Ivec
 };
 
 // Some additional method definitions
+double* OclHandler::get_ptr(Dvec& in,   int d) {return (in.getv(d));}
+double* OclHandler::get_ptr(double* in, int d) {return (in);}
+int*    OclHandler::get_ptr(int* in,    int d) {return (in);}
+
+int OclHandler::get_size(Dvec& in)   {return (sizeof(double));}
+int OclHandler::get_size(double* in) {return (sizeof(double));}
+int OclHandler::get_size(int* in)    {return (sizeof(int));}
+
 void OclHandler::make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
 {
 	// Some are ints, some are doubles
@@ -406,56 +431,30 @@ void OclHandler::make_buffer(int cl_mem, std::string type, int nelem, bool times
 
 }
 
-void OclHandler::read_buffer(Dvec& out, int bnum, std::string type, int nelem, bool times_wi)
+template <typename T>
+void OclHandler::read_buffer(T out, int bnum, int nelem, bool times_wi)
 {
 	// Some are ints, some are doubles
-	int size;
-	if (type == "double")
-	{
-		size = sizeof(double);
-	} else if (type == "int")
-	{
-		size = sizeof(int);
-	}
+	int size = get_size(out);
 
 	int twi;
 	for (int d = 0; d < (*this).ndev; d++)
 	{
-
 		// Some buffers need dev-specific sizes
 		twi = times_wi ? (*this).work_items[d] : 1;
 		(*this).queues[d].enqueueReadBuffer((*this).buffers[d][bnum],
 			CL_TRUE,
 			0,
 			nelem * size * twi,
-			out.getv(d));
+			get_ptr(out, d));
 	}
 }
-
-double* get_ptr(Dvec& in, int d)
-{
-	return (in.getv(d));
-}
-
-
-double* get_ptr(double* in, int d)
-{
-	return (in);
-}
-
 
 template <typename T>
-void OclHandler::write_buffer(T in, int bnum, std::string type, int nelem, bool times_wi)
+void OclHandler::write_buffer(T in, int bnum, int nelem, bool times_wi)
 {
 	// Some are ints, some are doubles
-	int size;
-	if (type == "double")
-	{
-		size = sizeof(double);
-	} else if (type == "int")
-	{
-		size = sizeof(int);
-	}
+	int size = get_size(in);
 
 	int twi;
 	for (int d = 0; d < (*this).ndev; d++)

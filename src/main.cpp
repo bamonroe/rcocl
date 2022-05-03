@@ -74,26 +74,6 @@ NumericMatrix par_temp
 	// Make an array of the nodes that will be used
 	std::vector<node> nodes(cfg.POINTS);
 
-	// From here down is problem specific
-	// How many buffers
-	int n_buffers = 0;
-
-	// The prior and posterior vectors
-	n_buffers += 2;
-	// The parameters vector
-	n_buffers += 1;
-	// The number of columns of the regular data
-	n_buffers += dat.ncol();
-	// We also have a separate integer choice vector
-	n_buffers += 1;
-
-	// Declare the array of buffers
-	bvec buff(n_buffers);
-	std::vector<bvec> buffers(ocl.ndev);
-
-	// Initialize the buffers, j will keep track of the full index
-	int j;
-
 	// Add the prior column
 	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
 	// Add the likelihood column
@@ -105,24 +85,11 @@ NumericMatrix par_temp
 	for (int i = 0; i < dat.ncol(); i++)
 	{
 		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
-
+		ocl.write_buffer(dat.column(i).begin(), ocl.bi(), nrows, false);
 	}
 	// Add the int vectors
 	ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
-
-
-	for (int d = 0; d < ocl.ndev; d++)
-	{
-		// Copy over some of the data
-		// The regular data
-		for (int i = 0; i < dat.ncol() ; i++)
-		{
-			j = i + 3;
-			ocl.queues[d].enqueueWriteBuffer(buff[j], CL_FALSE, 0, sizeof(double) * nrows, dat.column(i).begin());
-		}
-		// The choice data
-		ocl.queues[d].enqueueWriteBuffer(buff[++j], CL_FALSE, 0, sizeof(int) * nrows, choice.begin());
-	}
+	ocl.write_buffer(choice.begin(), ocl.bi(), nrows, false);
 
 	// Everything up to here needs to have finished
 	ocl.finish();
@@ -194,14 +161,14 @@ NumericMatrix par_temp
 			iter);
 
 		// Set the parameter buffer
-		ocl.write_buffer(par1, 2, "double", cfg.NPARS, true);
+		ocl.write_buffer(par1, 2, cfg.NPARS, true);
 
 		// Run the kernel on all devices
-		ocl.run_kernel(kernel_name, buffers);
+		ocl.run_kernel(kernel_name);
 
 		// Read result from GPU to here
-		ocl.read_buffer(prior1, 0, "double", 1, true);
-		ocl.read_buffer(ll1,    1, "double", 1, true);
+		ocl.read_buffer(prior1, 0, 1, true);
+		ocl.read_buffer(ll1,    1, 1, true);
 
 		// Kernel needs to have finished
 		ocl.finish();
