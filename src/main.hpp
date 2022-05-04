@@ -89,9 +89,11 @@ class OclHandler {
 		// Functions to get pointers dynamically
 		double* get_ptr(Dvec& in,   int d);
 		double* get_ptr(double* in, int d);
+		int*    get_ptr(Ivec& in,   int d);
 		int*    get_ptr(int* in,    int d);
 		// Functions to get sizes for read/writing to buffers dynamically
 		int     get_size(Dvec& in);
+		int     get_size(Ivec& in);
 		int     get_size(double* in);
 		int     get_size(int* in);
 
