@@ -7,6 +7,11 @@ using namespace Rcpp;
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
 
+class Dvec;
+class OclHandler;
+class Ivec;
+class rvar;
+
 // @struct A Node of the binary tree
 // @var id Where this node sits in the nodes vector - potentially good to keep track of
 // @var s_point true if the stay point has no subtrees
@@ -71,11 +76,6 @@ struct tracker {
 	int path;
 	double nz;
 };
-
-class Dvec;
-class OclHandler;
-class Ivec;
-class rvar;
 
 class Dvec {
 	private:
@@ -244,6 +244,11 @@ class rvar {
 	void unz(double in_nz);
 };
 
+struct mbvec {
+	Ivec mb;
+	Ivec bm;
+};
+
 void pt_points(
 	Dvec &par0,
 	Dvec &par1,
@@ -264,6 +269,6 @@ void pt_calc(
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,
-	tracker &path,
-	int iter
+	int iter,
+	mbvec mbv
 );

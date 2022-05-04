@@ -61,8 +61,8 @@ void pt_calc(
 	rvar &run_avg,
 	bconf &cfg,
 	NumericMatrix &samples,
-	tracker &path,
-	int iter
+	int iter,
+	mbvec mbv
 )
 {
 
@@ -77,25 +77,26 @@ void pt_calc(
 	NumericVector resolve1 = runif(cfg.POINTS);
 
 	// The first loop, we advance the chain for the local exploration
+	// Hopefully this will go into OpenCL soon.
 	#pragma omp parallel for
-	for (int loop = 0; loop < cfg.POINTS; loop++)
+	for (int mach = 0; mach < cfg.POINTS; mach++)
 	{
-		double resolve = resolve0.at(loop);
+		double resolve = resolve0.at(mach);
 
 		// Parameters
-		double *x0 = par0.geti(loop);
-		double *x1 = par1.geti(loop);
+		double *x0 = par0.geti(mach);
+		double *x1 = par1.geti(mach);
 
 		// Prior
-		double *p0 = prior0.geti(loop);
-		double *p1 = prior1.geti(loop);
+		double *p0 = prior0.geti(mach);
+		double *p1 = prior1.geti(mach);
 
 		// Likelihood
-		double *l0 = ll0.geti(loop);
-		double *l1 = ll1.geti(loop);
+		double *l0 = ll0.geti(mach);
+		double *l1 = ll1.geti(mach);
 
 		// Tempering parameter
-		double b = beta.at(loop);
+		double b = beta.at(mbv.mb.at(mach));
 
 		// We only temper the likelihood
 		// Also, the likelihood and prior are logged - so we do multiplication,
@@ -112,12 +113,12 @@ void pt_calc(
 		{
 			*p0 = *p1;
 			*l0 = *l1;
-				for (int i = 0; i < cfg.NPARS; i++)
-				{
-					*x0 = *x1;
-					x0++;
-					x1++;
-				}
+			for (int i = 0; i < cfg.NPARS; i++)
+			{
+				*x0 = *x1;
+				x0++;
+				x1++;
+			}
 		}
 	}
 
@@ -138,27 +139,32 @@ void pt_calc(
 		x0++;
 	}
 
-
 	// Now we need to do the communication phase.
 	// We need to alternate between evens and odds
 	#pragma omp parallel for
 	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
 	{
+		// Resolve just needed to be independently done, there's no order
+		// dependency here
 		double resolve = resolve1.at(i);
 
-		// Prior
-		double *p0 = prior0.geti(i);
-		double *p1 = prior0.geti(i + 1);
-		// Likelihood
-		double *l0 = ll0.geti(i);
-		double *l1 = ll0.geti(i + 1);
-		// Parameter
-		double *x0 = par0.geti(i);
-		double *x1 = par0.geti(i + 1);
-
-		// Tempering parameter
+		// Tempering parameter 'i'
 		double b0 = beta.at(i);
 		double b1 = beta.at(i + 1);
+
+		// What machine is running the beta referring to 'i'
+		int m0 = mbv.bm.at(i);
+		int m1 = mbv.bm.at(i + 1);
+
+		// Prior
+		double *p0 = prior0.geti(m0);
+		double *p1 = prior0.geti(m1);
+		// Likelihood
+		double *l0 = ll0.geti(m0);
+		double *l1 = ll0.geti(m1);
+		// Parameter
+		double *x0 = par0.geti(m0);
+		double *x1 = par0.geti(m1);
 
 		double a0  = b1 - b0;
 		double a1 = (-*l1) - (-*l0);
@@ -167,40 +173,20 @@ void pt_calc(
 		alpha = std::exp(alpha);
 		alpha = std::min(1.0, alpha);
 
-		//alpha = 0.0;
-
 		// Check if we swap
 		if (alpha > resolve)
 		{
-
-			// Swap the parameters
-			for (int j = 0; j < cfg.NPARS; j++)
-			{
-				double xx0 = *x0;
-				double xx1 = *x1;
-
-				*x0 = xx1;
-				*x1 = xx0;
-
-				// Increment the pointers
-				x0++;
-				x1++;
-			}
-
-			// Swap the likelihoods
-			double like0 = *l0;
-			double like1 = *l1;
-			*l0 = like1;
-			*l1 = like0;
-
-
-			// Swap the priors
-			double pp0 = *p0;
-			double pp1 = *p1;
-			*p0 = pp1;
-			*p1 = pp0;
-
+			// Swap only the beta parameter
+			*mbv.bm.geti(i)     = m1;
+			*mbv.bm.geti(i + 1) = m0;
 		}
+	}
+
+	// Re-determine the tracking vectors
+	for (int i = 0; i < cfg.POINTS; i++)
+	{
+			int j = mbv.bm.at(i);
+			*mbv.mb.geti(j) = i;
 	}
 
 };

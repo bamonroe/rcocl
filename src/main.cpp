@@ -100,10 +100,17 @@ NumericMatrix par_temp
 	// The arrays for the tempering parameters
 	Dvec beta(&ocl, 1);
 
+	// The arrays keeping track of the beta assigned to each machine
+	mbvec mbv = {
+		Ivec(&ocl, 1),
+		Ivec(&ocl, 1)
+	};
+
 	// Initialize the parameter vector
 	double *p0_init, *l0_init, *pr0_init, *beta_init;
+	int *mb, *bm;
 
-	double counter = 0;
+	int counter = 0;
 	double denom = (double)(cfg.POINTS - 1);
 	// loop through all devices to initialize per-device
 	for (int d = 0; d < ocl.ndev; d++)
@@ -116,6 +123,10 @@ NumericMatrix par_temp
 		pr0_init = prior0.getv(d);
 		// beta
 		beta_init = beta.getv(d);
+
+		// Machine to beta, beta to machine
+		mb = mbv.mb.getv(d);
+		bm = mbv.bm.getv(d);
 
 		// Loop through the work-items per device
 		for (int i = 0; i < ocl.work_items[d]; i++){
@@ -131,11 +142,17 @@ NumericMatrix par_temp
 			*pr0_init = std::numeric_limits<double>::lowest();
 
 			// Set the Beta parameters to a mesh grid
-			*beta_init = counter / denom;
+			*beta_init = (double) counter / denom;
+
+			// Initialize at identity
+			*mb = counter;
+			*bm = counter;
 
 			l0_init++;
 			pr0_init++;
 			beta_init++;
+			mb++;
+			bm++;
 			counter++;
 		}
 	}
@@ -145,8 +162,6 @@ NumericMatrix par_temp
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
 
 	Rcout << "@@main: Staring iterations" << std::endl;
-
-	tracker path;
 
 	// And loop through the iterations
 	for (int iter = 0; iter < draws; iter++)
@@ -176,7 +191,8 @@ NumericMatrix par_temp
 		pt_calc(ll0, ll1,
 				prior0, prior1,
 				par0, par1,
-				beta, run_avg, cfg, samples, path, iter);
+				beta, run_avg, cfg, samples, iter,
+				mbv);
 
 		if (adj_jump && iter > cfg.MITER)
 		{
