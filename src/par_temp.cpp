@@ -124,11 +124,12 @@ void pt_calc(
 
 	// Store the result of the final point column as the sample taken
 	// Prior
-	p0 = prior0.geti(cfg.POINTS - 1);
+	int i = mbv.bm.at(cfg.POINTS - 1);
+	p0 = prior0.geti(i);
 	// Likelihood
-	l0 = ll0.geti(cfg.POINTS - 1);
+	l0 = ll0.geti(i);
 	// Parameter
-	x0 = par0.geti(cfg.POINTS - 1);
+	x0 = par0.geti(i);
 
 	// Store the posterior - without the tempering
 	samples.at(iter, 0) = *p0 + *l0;
@@ -166,12 +167,14 @@ void pt_calc(
 		double *x0 = par0.geti(m0);
 		double *x1 = par0.geti(m1);
 
-		double a0  = b1 - b0;
+		double a0 = b1 - b0;
 		double a1 = (-*l1) - (-*l0);
 
 		double alpha = a0 * a1;
 		alpha = std::exp(alpha);
 		alpha = std::min(1.0, alpha);
+
+		//Rcout << "Alpha: " << alpha << std::endl;
 
 		// Check if we swap
 		if (alpha > resolve)
@@ -188,5 +191,25 @@ void pt_calc(
 			int j = mbv.bm.at(i);
 			*mbv.mb.geti(j) = i;
 	}
+
+	/*
+
+	Rcout << "Mach to beta" << std::endl;
+	for (int i = 0; i < cfg.POINTS; i++)
+	{
+			Rcout << mbv.mb.at(i) << ", ";
+	}
+	Rcout << std::endl;
+
+
+	Rcout << "Beta to Mach" << std::endl;
+	for (int i = 0; i < cfg.POINTS; i++)
+	{
+			Rcout << mbv.bm.at(i) << ", ";
+	}
+	Rcout << std::endl;
+
+	*/
+
 
 };
