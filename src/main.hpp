@@ -111,7 +111,38 @@ class OclHandler {
 		void run_kernel(std::string kernel_name);
 		int bnum();
 		int bi();
-		void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi);
+
+		void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
+		{
+			// Some are ints, some are doubles
+			int size;
+			if (type == "double")
+			{
+				size = sizeof(double);
+			} else if (type == "int")
+			{
+				size = sizeof(int);
+			}
+
+			// Instantiate the buffers vector if it doesn't already exist
+			if ((*this).buffers.size() != (*this).ndev) {
+				for (int d = 0; d < (*this).ndev; d++)
+				{
+					(*this).buffers.push_back(std::vector<cl::Buffer>());
+				}
+			}
+
+			int twi;
+			for (int d = 0; d < (*this).ndev; d++)
+			{
+				// Some buffers need dev-specific sizes
+				twi = times_wi ? (*this).work_items[d] : 1;
+				// Make the buffer
+				(*this).buffers[d].push_back(
+					cl::Buffer((*this).contexts[d], cl_mem, nelem * size * twi)
+				);
+			}
+		}
 
 		template <typename T>
 		void read_buffer(T out, int bnum, int nelem, bool times_wi)
@@ -141,8 +172,9 @@ class OclHandler {
 			int twi;
 			for (int d = 0; d < (*this).ndev; d++)
 			{
-			// Some buffers need dev-specific sizes
+				// Some buffers need dev-specific sizes
 				twi = times_wi ? (*this).work_items[d] : 1;
+				// Actually do the writing
 				(*this).queues[d].enqueueWriteBuffer((*this).buffers[d][bnum],
 					CL_FALSE,
 					0,

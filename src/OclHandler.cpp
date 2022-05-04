@@ -160,37 +160,3 @@ int OclHandler::get_size(Dvec& in)   {return (sizeof(double));}
 int OclHandler::get_size(Ivec& in)   {return (sizeof(int));}
 int OclHandler::get_size(double* in) {return (sizeof(double));}
 int OclHandler::get_size(int* in)    {return (sizeof(int));}
-
-void OclHandler::make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
-{
-	int dbug = 0;
-	// Some are ints, some are doubles
-	int size;
-	if (type == "double")
-	{
-		size = sizeof(double);
-	} else if (type == "int")
-	{
-		size = sizeof(int);
-	}
-
-	int twi;
-
-	// Instantiate the buffers vector if it doesn't already exist
-	if ((*this).buffers.size() != (*this).ndev) {
-		for (int d = 0; d < (*this).ndev; d++)
-		{
-			(*this).buffers.push_back(std::vector<cl::Buffer>());
-		}
-	}
-
-	for (int d = 0; d < (*this).ndev; d++)
-	{
-		// Some buffers need dev-specific sizes
-		twi = times_wi ? (*this).work_items[d] : 1;
-		// Make the buffer
-		(*this).buffers[d].push_back(
-			cl::Buffer((*this).contexts[d], cl_mem, nelem * size * twi)
-		);
-	}
-}

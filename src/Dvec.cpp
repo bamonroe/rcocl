@@ -7,7 +7,7 @@ Dvec::Dvec(const OclHandler *ocl_in, int mult)
 {
 	// keep track of the pointer and multiplier
 	ocl = ocl_in;
-	m = mult;
+	m   = mult;
 	ndev = ocl->ndev;
 	// Initialize 'val'
 	for (int i = 0; i < ocl->ndev; i++)
