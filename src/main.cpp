@@ -31,7 +31,6 @@ NumericMatrix par_temp
 	NumericVector jump
 )
 {
-
 	// Number of rows in the data
 	int nrows = config["nrows"];
 	// Number of parameters
@@ -79,11 +78,11 @@ NumericMatrix par_temp
 	for (int i = 0; i < dat.ncol(); i++)
 	{
 		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
-		ocl.write_buffer(dat.column(i).begin(), ocl.bi(), nrows, false);
+		ocl.write_buffer<double*>(dat.column(i).begin(), ocl.bi(), nrows, false);
 	}
 	// Add the int vectors
 	ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
-	ocl.write_buffer(choice.begin(), ocl.bi(), nrows, false);
+	ocl.write_buffer<int*>(choice.begin(), ocl.bi(), nrows, false);
 
 	// Everything up to here needs to have finished
 	ocl.finish();
@@ -104,34 +103,41 @@ NumericMatrix par_temp
 	// Initialize the parameter vector
 	double *p0_init, *l0_init, *pr0_init, *beta_init;
 
-	for (int i = 0; i < cfg.POINTS; i++)
+	double counter = 0;
+	double denom = (double)(cfg.POINTS - 1);
+	// loop through all devices to initialize per-device
+	for (int d = 0; d < ocl.ndev; d++)
 	{
 		// Parameter
-		p0_init  = par0.geti(i);
+		p0_init  = par0.getv(d);
 		// likelihood
-		l0_init  = ll0.geti(i);
+		l0_init  = ll0.getv(d);
 		// prior
-		pr0_init = prior0.geti(i);
+		pr0_init = prior0.getv(d);
 		// beta
-		beta_init = beta.geti(i);
+		beta_init = beta.getv(d);
 
-		// Initialize the parameters
-		for (int j = 0; j < cfg.NPARS; j++)
-		{
-			*p0_init = init[j];
-			p0_init++;
+		// Loop through the work-items per device
+		for (int i = 0; i < ocl.work_items[d]; i++){
+			// Initialize the parameters
+			for (int j = 0; j < cfg.NPARS; j++)
+			{
+				*p0_init = init[j];
+				p0_init++;
+			}
+
+			// Set prior and posterior to lowest possible values
+			*l0_init  = std::numeric_limits<double>::lowest();
+			*pr0_init = std::numeric_limits<double>::lowest();
+
+			// Set the Beta parameters to a mesh grid
+			*beta_init = counter / denom;
+
+			l0_init++;
+			pr0_init++;
+			beta_init++;
+			counter++;
 		}
-
-		// Set prior and posterior to lowest possible values
-		*l0_init  = std::numeric_limits<double>::lowest();
-		*pr0_init = std::numeric_limits<double>::lowest();
-
-		// Set the Beta parameters to a mesh grid
-		*beta_init = (double)i / (double)(cfg.POINTS - 1);
-
-		l0_init++;
-		pr0_init++;
-		beta_init++;
 	}
 
 	// Set the numeric vector that will hold all the samples
@@ -154,14 +160,14 @@ NumericMatrix par_temp
 			iter);
 
 		// Set the parameter buffer
-		ocl.write_buffer(par1, 2, cfg.NPARS, true);
+		ocl.write_buffer<Dvec&>(par1, 2, cfg.NPARS, true);
 
 		// Run the kernel on all devices
 		ocl.run_kernel(kernel_name);
 
 		// Read result from GPU to here
-		ocl.read_buffer(prior1, 0, 1, true);
-		ocl.read_buffer(ll1,    1, 1, true);
+		ocl.read_buffer<Dvec&>(prior1, 0, 1, true);
+		ocl.read_buffer<Dvec&>(ll1,    1, 1, true);
 
 		// Kernel needs to have finished
 		ocl.finish();

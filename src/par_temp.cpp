@@ -103,14 +103,9 @@ void pt_calc(
 		double post0 = b * *l0 + *p0;
 		double post1 = b * *l1 + *p1;
 
-		//Rcout << "Post0:  " << post0 << std::endl;
-		//Rcout << "Post1:  " << post1 << std::endl;
-
 		// The ratio
 		double ratio = std::exp(post1 - post0);
 		ratio = std::min(ratio, 1.0);
-
-		//Rcout << "Ratio:  " << ratio << std::endl;
 
 		// Very regular MHMC operation here
 		if (ratio > resolve)

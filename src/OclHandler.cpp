@@ -98,7 +98,6 @@ OclHandler::OclHandler(List &dev, String &code)
 				std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
 				Rcout << buildlog << std::endl;
 
-
 				exit(1);
 			}
 			// Make the queue for this device
@@ -150,13 +149,3 @@ int OclHandler::bi()
 {
 	return(bnum() - 1);
 }
-
-double* OclHandler::get_ptr(Dvec& in,   int d) {return (in.getv(d));}
-double* OclHandler::get_ptr(double* in, int d) {return (in);}
-int*    OclHandler::get_ptr(Ivec& in,   int d) {return (in.getv(d));}
-int*    OclHandler::get_ptr(int* in,    int d) {return (in);}
-
-int OclHandler::get_size(Dvec& in)   {return (sizeof(double));}
-int OclHandler::get_size(Ivec& in)   {return (sizeof(int));}
-int OclHandler::get_size(double* in) {return (sizeof(double));}
-int OclHandler::get_size(int* in)    {return (sizeof(int));}

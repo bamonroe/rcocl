@@ -77,6 +77,42 @@ class OclHandler;
 class Ivec;
 class rvar;
 
+class Dvec {
+	private:
+		// The vector of vectors that will hold the actual values
+		std::vector<std::vector<double>> val;
+		// Keep track of the handler
+		const OclHandler *ocl;
+		// The multiplier. Basically 1 for the log-posterior, and NPARS for the
+		// paramters
+		int m;
+	public:
+		std::vector<int> wi;
+		int ndev;
+		Dvec(const OclHandler *ocl_in, int mult);
+		double *geti(int wi);
+		double at(int wi);
+		double *getv(int di);
+};
+
+class Ivec {
+	private:
+		// The vector of vectors that will hold the actual values
+		std::vector<std::vector<int>> val;
+		// Keep track of the handler
+		const OclHandler *ocl;
+		// The multiplier. Basically 1 for the log-posterior, and NPARS for the
+		// paramters
+		int m;
+	public:
+		std::vector<int> wi;
+		int ndev;
+		Ivec(const OclHandler *ocl_in, int mult);
+		int *geti(int wi);
+		int at(int wi);
+		int *getv(int di);
+};
+
 class OclHandler {
 	private:
 		std::vector<ocl_pairs>               pairs;
@@ -87,15 +123,15 @@ class OclHandler {
 		int buf_num;
 
 		// Functions to get pointers dynamically
-		double* get_ptr(Dvec& in,   int d);
-		double* get_ptr(double* in, int d);
-		int*    get_ptr(Ivec& in,   int d);
-		int*    get_ptr(int* in,    int d);
+		double* get_ptr(Dvec& in,   int d) { return (in.getv(d)); }
+		double* get_ptr(double* in, int d) { return (in); }
+		int*    get_ptr(Ivec& in,   int d) { return (in.getv(d)); }
+		int*    get_ptr(int* in,    int d) { return (in); }
 		// Functions to get sizes for read/writing to buffers dynamically
-		int     get_size(Dvec& in);
-		int     get_size(Ivec& in);
-		int     get_size(double* in);
-		int     get_size(int* in);
+		int get_size(Dvec& in)   { return (sizeof(double)); }
+		int get_size(Ivec& in)   { return (sizeof(int)); }
+		int get_size(double* in) { return (sizeof(double)); }
+		int get_size(int* in)    { return (sizeof(int)); }
 
 	public:
 		std::vector<std::vector<cl::Buffer>> buffers;
@@ -111,6 +147,7 @@ class OclHandler {
 		void run_kernel(std::string kernel_name);
 		int bnum();
 		int bi();
+
 
 		void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
 		{
@@ -174,50 +211,19 @@ class OclHandler {
 			{
 				// Some buffers need dev-specific sizes
 				twi = times_wi ? (*this).work_items[d] : 1;
+
 				// Actually do the writing
 				(*this).queues[d].enqueueWriteBuffer((*this).buffers[d][bnum],
 					CL_FALSE,
 					0,
 					nelem * size * twi,
-					get_ptr(in, d));
+					get_ptr(in, d)
+				);
 			}
 		}
+
 };
 
-class Dvec {
-	private:
-		// The vector of vectors that will hold the actual values
-		std::vector<std::vector<double>> val;
-		// Keep track of the handler
-		const OclHandler *ocl;
-		// The multiplier. Basically 1 for the log-posterior, and NPARS for the
-		// paramters
-		int m;
-	public:
-		std::vector<int> wi;
-		int ndev;
-		Dvec(const OclHandler *ocl_in, int mult);
-		double *geti(int wi);
-		double at(int wi);
-		double *getv(int di);
-};
-class Ivec {
-	private:
-		// The vector of vectors that will hold the actual values
-		std::vector<std::vector<int>> val;
-		// Keep track of the handler
-		const OclHandler *ocl;
-		// The multiplier. Basically 1 for the log-posterior, and NPARS for the
-		// paramters
-		int m;
-	public:
-		std::vector<int> wi;
-		int ndev;
-		Ivec(const OclHandler *ocl_in, int mult);
-		int *geti(int wi);
-		int at(int wi);
-		int *getv(int di);
-};
 class rvar {
 	std::vector<double> m1;
 	std::vector<double> m2;
