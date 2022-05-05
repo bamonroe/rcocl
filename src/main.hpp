@@ -270,5 +270,5 @@ void pt_calc(
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	mbvec mbv
+	mbvec &mbv
 );

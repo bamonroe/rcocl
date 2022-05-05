@@ -62,7 +62,7 @@ void pt_calc(
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	mbvec mbv
+	mbvec &mbv
 )
 {
 
@@ -81,7 +81,9 @@ void pt_calc(
 	#pragma omp parallel for
 	for (int mach = 0; mach < cfg.POINTS; mach++)
 	{
-		double resolve = resolve0.at(mach);
+
+		// Tempering parameter
+		double b = beta.at(mbv.mb.at(mach));
 
 		// Parameters
 		double *x0 = par0.geti(mach);
@@ -95,9 +97,6 @@ void pt_calc(
 		double *l0 = ll0.geti(mach);
 		double *l1 = ll1.geti(mach);
 
-		// Tempering parameter
-		double b = beta.at(mbv.mb.at(mach));
-
 		// We only temper the likelihood
 		// Also, the likelihood and prior are logged - so we do multiplication,
 		// not powers
@@ -109,6 +108,7 @@ void pt_calc(
 		ratio = std::min(ratio, 1.0);
 
 		// Very regular MHMC operation here
+		double resolve = resolve0.at(mach);
 		if (ratio > resolve)
 		{
 			*p0 = *p1;
@@ -145,10 +145,6 @@ void pt_calc(
 	#pragma omp parallel for
 	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
 	{
-		// Resolve just needed to be independently done, there's no order
-		// dependency here
-		double resolve = resolve1.at(i);
-
 		// Tempering parameter 'i'
 		double b0 = beta.at(i);
 		double b1 = beta.at(i + 1);
@@ -157,24 +153,20 @@ void pt_calc(
 		int m0 = mbv.bm.at(i);
 		int m1 = mbv.bm.at(i + 1);
 
-		// Prior
-		double *p0 = prior0.geti(m0);
-		double *p1 = prior0.geti(m1);
 		// Likelihood
-		double *l0 = ll0.geti(m0);
-		double *l1 = ll0.geti(m1);
-		// Parameter
-		double *x0 = par0.geti(m0);
-		double *x1 = par0.geti(m1);
+		double l0 = -ll0.at(m0);
+		double l1 = -ll0.at(m1);
 
 		double a0 = b1 - b0;
-		double a1 = (-*l1) - (-*l0);
+		double a1 = l1 - l0;
 
 		double alpha = a0 * a1;
 		alpha = std::exp(alpha);
 		alpha = std::min(1.0, alpha);
 
-		//Rcout << "Alpha: " << alpha << std::endl;
+		// Resolve just needed to be independently done, there's no order
+		// dependency here
+		double resolve = resolve1.at(i);
 
 		// Check if we swap
 		if (alpha > resolve)
@@ -191,25 +183,5 @@ void pt_calc(
 			int j = mbv.bm.at(i);
 			*mbv.mb.geti(j) = i;
 	}
-
-	/*
-
-	Rcout << "Mach to beta" << std::endl;
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-			Rcout << mbv.mb.at(i) << ", ";
-	}
-	Rcout << std::endl;
-
-
-	Rcout << "Beta to Mach" << std::endl;
-	for (int i = 0; i < cfg.POINTS; i++)
-	{
-			Rcout << mbv.bm.at(i) << ", ";
-	}
-	Rcout << std::endl;
-
-	*/
-
 
 };
