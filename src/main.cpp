@@ -106,12 +106,10 @@ NumericMatrix par_temp
 	Dvec ll(&ocl, 1);
 	// The arrary for the parameters
 	Dvec par(&ocl, cfg.NPARS); // Initial
-
 	// The arrays for the tempering parameters
 	Dvec beta(&ocl, 1);
 	// The arrays for the RNG states
 	Uvec rng(&ocl, 1);
-
 	// The arrays keeping track of the beta assigned to each machine
 	mbvec mbv = {
 		Ivec(&ocl, 1),
@@ -119,7 +117,7 @@ NumericMatrix par_temp
 	};
 
 	// Initialize the parameter vector
-	double *p0_init, *l0_init, *pr0_init, *beta_init;
+	double *par_init, *like_init, *prior_init, *beta_init;
 	int  *mb, *bm;
 	uint *rng_init;
 
@@ -129,45 +127,39 @@ NumericMatrix par_temp
 	for (int d = 0; d < ocl.ndev; d++)
 	{
 		// Parameter
-		p0_init  = par.getv(d);
+		par_init  = par.getv(d);
 		// likelihood
-		l0_init  = ll.getv(d);
+		like_init  = ll.getv(d);
 		// prior
-		pr0_init = prior.getv(d);
+		prior_init = prior.getv(d);
 		// beta
 		beta_init = beta.getv(d);
 		// rng
 		rng_init = rng.getv(d);
-
 		// Machine to beta, beta to machine
 		mb = mbv.mb.getv(d);
 		bm = mbv.bm.getv(d);
-
 		// Loop through the work-items per device
 		for (int i = 0; i < ocl.work_items[d]; i++){
 			// Initialize the parameters
 			for (int j = 0; j < cfg.NPARS; j++)
 			{
-				*p0_init = init[j];
-				p0_init++;
+				*par_init = init[j];
+				par_init++;
 			}
-
 			// Set prior and posterior to lowest possible values
-			*l0_init  = std::numeric_limits<double>::lowest() / 2;
-			*pr0_init = std::numeric_limits<double>::lowest() / 2;
-
+			*like_init  = std::numeric_limits<double>::lowest() / 2;
+			*prior_init = std::numeric_limits<double>::lowest() / 2;
 			// Set the Beta parameters to a mesh grid
 			*beta_init = (double) counter / denom;
-
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 1000 + round(R::runif(0, 1000)) ;
-
 			// Initialize at identity
 			*mb = counter;
 			*bm = counter;
-
-			l0_init++;
-			pr0_init++;
+			// Increment pointers
+			like_init++;
+			prior_init++;
 			beta_init++;
 			mb++;
 			bm++;
@@ -185,8 +177,7 @@ NumericMatrix par_temp
 	ocl.write_buffer<Uvec&>(rng, 4, 1, false);
 
 	// Set the numeric vector that will hold all the samples
-	const int col_extra = 1;
-	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
+	NumericMatrix samples(draws, (cfg.NPARS + 1));
 
 	Rcout << "@@main: Staring iterations" << std::endl;
 
@@ -201,7 +192,6 @@ NumericMatrix par_temp
 		ocl.read_buffer<Dvec&>(prior, 0, 1, true);
 		ocl.read_buffer<Dvec&>(ll,    1, 1, true);
 		ocl.read_buffer<Dvec&>(par,   2, cfg.NPARS, true);
-
 		// Kernel needs to have finished
 		ocl.finish();
 
@@ -211,11 +201,6 @@ NumericMatrix par_temp
 				par,
 				beta, run_avg, cfg, samples, iter,
 				mbv);
-
-		if (adj_jump && iter > cfg.MITER)
-		{
-			run_avg.mult(adj_bounds);
-		}
 
 		Rcout << "@@main: iter " << iter
 		<< " \tpost: " << samples.at(iter, 0)

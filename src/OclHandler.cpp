@@ -97,8 +97,12 @@ OclHandler::OclHandler(List &dev, String &code)
 
 				std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
 				Rcout << buildlog << std::endl;
-
 				exit(1);
+			} else {
+				Rcout << "Kernel built successfully." << std::endl;
+				Rcout << "Build Log" << std::endl;
+				std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
+				Rcout << buildlog << std::endl;
 			}
 			// Make the queue for this device
 			queues.push_back(
@@ -124,7 +128,6 @@ void OclHandler::finish()
 
 void OclHandler::run_kernel(std::string kernel_name)
 {
-
 	for (int i = 0; i < this->ndev; i++)
 	{
 		// Run the kernel
