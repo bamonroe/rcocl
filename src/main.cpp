@@ -153,14 +153,14 @@ NumericMatrix par_temp
 			}
 
 			// Set prior and posterior to lowest possible values
-			*l0_init  = std::numeric_limits<double>::lowest();
-			*pr0_init = std::numeric_limits<double>::lowest();
+			*l0_init  = std::numeric_limits<double>::lowest() / 2;
+			*pr0_init = std::numeric_limits<double>::lowest() / 2;
 
 			// Set the Beta parameters to a mesh grid
 			*beta_init = (double) counter / denom;
 
 			// Set the initial RNG state to be equal to the work item index
-			*rng_init = counter + 1;
+			*rng_init = (counter + 1) * 1000 + round(R::runif(0, 1000)) ;
 
 			// Initialize at identity
 			*mb = counter;
@@ -175,6 +175,10 @@ NumericMatrix par_temp
 		}
 	}
 
+	// Write the prior buffer
+	ocl.write_buffer<Dvec&>(prior, 0, 1, true);
+	// Write the likelihood buffer
+	ocl.write_buffer<Dvec&>(ll, 1, 1, true);
 	// Write the parameter buffer
 	ocl.write_buffer<Dvec&>(par, 2, cfg.NPARS, true);
 	// Write the RNG states
@@ -196,6 +200,7 @@ NumericMatrix par_temp
 		// Read result from GPU to here
 		ocl.read_buffer<Dvec&>(prior, 0, 1, true);
 		ocl.read_buffer<Dvec&>(ll,    1, 1, true);
+		ocl.read_buffer<Dvec&>(par,   2, cfg.NPARS, true);
 
 		// Kernel needs to have finished
 		ocl.finish();
