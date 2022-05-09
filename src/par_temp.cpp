@@ -9,54 +9,10 @@
 
 using namespace Rcpp;
 
-typedef NumericVector nvec;
-typedef NumericMatrix nmat;
-
-void pt_points(
-	Dvec &par0,
-	Dvec &par1,
-	nvec &jump_sd,
-	bconf &cfg,
-	rvar &ravg,
-	int iter
-)
-{
-	// Pointers to the current and proposed points
-	double *v0, *v1;
-
-	ravg.update(par0, jump_sd, iter, cfg);
-
-	//double scale = ravg.m * 4.8 / sqrt(cfg.NPARS);
-	double s;
-	s = ravg.m;
-	s = 2;
-	double scale = s * 2.4 / (sqrt(cfg.NPARS) + sqrt(cfg.POINTS));
-	//scale = 2.4 / sqrt(cfg.NPARS);
-	//scale = 1;
-
-	for (int j = 0; j < cfg.POINTS; j++)
-	{
-		// Get a pointer to the start of the work-item's range
-		v0 = par0.geti(j);
-		v1 = par1.geti(j);
-
-		for (int i = 0; i < cfg.NPARS ; i++)
-		{
-			*v1 = Rf_rnorm(*v0, scale * jump_sd.at(i));
-			v0++;
-			v1++;
-		}
-
-	}
-};
-
 void pt_calc(
-	Dvec &ll0,
-	Dvec &ll1,
-	Dvec &prior0,
-	Dvec &prior1,
-	Dvec &par0,
-	Dvec &par1,
+	Dvec &ll,
+	Dvec &prior,
+	Dvec &par,
 	Dvec &beta,
 	rvar &run_avg,
 	bconf &cfg,
@@ -65,74 +21,16 @@ void pt_calc(
 	mbvec &mbv
 )
 {
-
-	// A vector to hold the cumulative some of the choice probabilities
-	std::vector<double> aprobs(cfg.POINTS);
-	std::vector<double> ratios(cfg.POINTS);
-
-	// Get the log-posterior of the current point
-	double *l0, *p0, *x0;
-
-	NumericVector resolve0 = runif(cfg.POINTS);
-	NumericVector resolve1 = runif(cfg.POINTS);
-
-	// The first loop, we advance the chain for the local exploration
-	// Hopefully this will go into OpenCL soon.
-	#pragma omp parallel for
-	for (int mach = 0; mach < cfg.POINTS; mach++)
-	{
-
-		// Tempering parameter
-		double b = beta.at(mbv.mb.at(mach));
-
-		// Parameters
-		double *x0 = par0.geti(mach);
-		double *x1 = par1.geti(mach);
-
-		// Prior
-		double *p0 = prior0.geti(mach);
-		double *p1 = prior1.geti(mach);
-
-		// Likelihood
-		double *l0 = ll0.geti(mach);
-		double *l1 = ll1.geti(mach);
-
-		// We only temper the likelihood
-		// Also, the likelihood and prior are logged - so we do multiplication,
-		// not powers
-		double post0 = b * *l0 + *p0;
-		double post1 = b * *l1 + *p1;
-
-		// The ratio
-		double ratio = std::exp(post1 - post0);
-		ratio = std::min(ratio, 1.0);
-
-		// Very regular MHMC operation here
-		double resolve = resolve0.at(mach);
-		if (ratio > resolve)
-		{
-			*p0 = *p1;
-			*l0 = *l1;
-			for (int i = 0; i < cfg.NPARS; i++)
-			{
-				*x0 = *x1;
-				x0++;
-				x1++;
-			}
-		}
-	}
-
-	// Store the result of the final point column as the sample taken
+	// Store the result of the chain associated with beta == 1 as the sample
+	const int i = mbv.bm.at(cfg.POINTS - 1);
 	// Prior
-	int i = mbv.bm.at(cfg.POINTS - 1);
-	p0 = prior0.geti(i);
+	double p0 = prior.at(i);
 	// Likelihood
-	l0 = ll0.geti(i);
+	double l0 = ll.at(i);
 	// Parameter
-	x0 = par0.geti(i);
-
+	double *x0 = par.geti(i);
 	// Store the posterior - without the tempering
-	samples.at(iter, 0) = *p0 + *l0;
+	samples.at(iter, 0) = p0 + l0;
 	for (int i = 0; i < cfg.NPARS; i++)
 	{
 		// Store the parameters
@@ -140,6 +38,8 @@ void pt_calc(
 		x0++;
 	}
 
+	// Pre-generate the uniform numbers for resolving the communication phase
+	NumericVector rvec = runif(cfg.POINTS);
 	// Now we need to do the communication phase.
 	// We need to alternate between evens and odds
 	#pragma omp parallel for
@@ -154,9 +54,10 @@ void pt_calc(
 		int m1 = mbv.bm.at(i + 1);
 
 		// Likelihood
-		double l0 = -ll0.at(m0);
-		double l1 = -ll0.at(m1);
+		double l0 = -ll.at(m0);
+		double l1 = -ll.at(m1);
 
+		// Just adding these for clarity
 		double a0 = b1 - b0;
 		double a1 = l1 - l0;
 
@@ -166,8 +67,7 @@ void pt_calc(
 
 		// Resolve just needed to be independently done, there's no order
 		// dependency here
-		double resolve = resolve1.at(i);
-
+		double resolve = rvec.at(i);
 		// Check if we swap
 		if (alpha > resolve)
 		{
@@ -183,5 +83,4 @@ void pt_calc(
 			int j = mbv.bm.at(i);
 			*mbv.mb.geti(j) = i;
 	}
-
 };

@@ -4,7 +4,7 @@
 \alias{par_temp}
 \title{Parallel Tempering MCMC}
 \usage{
-par_temp(kernel_code, choice, config, init, jump, ddat, idat)
+par_temp(kernel_code, config, init, jump, ddat, idat)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}

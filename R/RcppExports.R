@@ -9,7 +9,7 @@
 #' @param ddat        Double precision data
 #' @param idat        Integer data
 #' @export par_temp
-par_temp <- function(kernel_code, choice, config, init, jump, ddat, idat) {
-    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, choice, config, init, jump, ddat, idat)
+par_temp <- function(kernel_code, config, init, jump, ddat, idat) {
+    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, config, init, jump, ddat, idat)
 }
 

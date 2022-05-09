@@ -24,7 +24,6 @@ using namespace Rcpp;
 NumericMatrix par_temp
 (
 	String kernel_code,
-	IntegerVector choice,
 	List config,
 	NumericVector init,
 	NumericVector jump,
@@ -74,10 +73,15 @@ NumericMatrix par_temp
 	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
 	// Add column for parameters
 	ocl.make_buffer(CL_MEM_READ_WRITE, "double", cfg.NPARS, true);
-	// Add column for the standard deviation of the proposal distributions
-	ocl.make_buffer(CL_MEM_READ_WRITE, "double", cfg.NPARS, true);
 	// Add the beta parameters for tempering
-	ocl.make_buffer(CL_MEM_WRITE_ONLY, "uint", 1, true);
+	ocl.make_buffer(CL_MEM_READ_ONLY,  "double", 1, true);
+	// Add column to hold the state for RNG
+	ocl.make_buffer(CL_MEM_READ_WRITE, "uint", 1, true);
+
+	// Add column for the standard deviation of the proposal distributions
+	// and write it to devices right away
+	ocl.make_buffer(CL_MEM_READ_ONLY, "double", cfg.NPARS, false);
+	ocl.write_buffer<double*>(jump.begin(), ocl.bi(), cfg.NPARS, false);
 
 	// Add the double vectors, and write them
 	for (int i = 0; i < ddat.ncol(); i++)
@@ -85,6 +89,7 @@ NumericMatrix par_temp
 		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
 		ocl.write_buffer<double*>(ddat.column(i).begin(), ocl.bi(), nrows, false);
 	}
+
 	// Add the int vectors
 	for (int i = 0; i < idat.ncol(); i++)
 	{
@@ -96,17 +101,16 @@ NumericMatrix par_temp
 	ocl.finish();
 
 	// Set the array that will hold the prior
-	Dvec prior0(&ocl, 1);
-	Dvec prior1(&ocl, 1);
+	Dvec prior(&ocl, 1);
 	// Set the array that will hold the likelihoods
-	Dvec ll0(&ocl, 1);
-	Dvec ll1(&ocl, 1);
+	Dvec ll(&ocl, 1);
 	// The arrary for the parameters
-	Dvec par0(&ocl, cfg.NPARS); // Initial
-	Dvec par1(&ocl, cfg.NPARS); // Proposed
+	Dvec par(&ocl, cfg.NPARS); // Initial
 
 	// The arrays for the tempering parameters
 	Dvec beta(&ocl, 1);
+	// The arrays for the RNG states
+	Uvec rng(&ocl, 1);
 
 	// The arrays keeping track of the beta assigned to each machine
 	mbvec mbv = {
@@ -116,7 +120,8 @@ NumericMatrix par_temp
 
 	// Initialize the parameter vector
 	double *p0_init, *l0_init, *pr0_init, *beta_init;
-	int *mb, *bm;
+	int  *mb, *bm;
+	uint *rng_init;
 
 	int counter = 0;
 	double denom = (double)(cfg.POINTS - 1);
@@ -124,13 +129,15 @@ NumericMatrix par_temp
 	for (int d = 0; d < ocl.ndev; d++)
 	{
 		// Parameter
-		p0_init  = par0.getv(d);
+		p0_init  = par.getv(d);
 		// likelihood
-		l0_init  = ll0.getv(d);
+		l0_init  = ll.getv(d);
 		// prior
-		pr0_init = prior0.getv(d);
+		pr0_init = prior.getv(d);
 		// beta
 		beta_init = beta.getv(d);
+		// rng
+		rng_init = rng.getv(d);
 
 		// Machine to beta, beta to machine
 		mb = mbv.mb.getv(d);
@@ -152,6 +159,9 @@ NumericMatrix par_temp
 			// Set the Beta parameters to a mesh grid
 			*beta_init = (double) counter / denom;
 
+			// Set the initial RNG state to be equal to the work item index
+			*rng_init = counter + 1;
+
 			// Initialize at identity
 			*mb = counter;
 			*bm = counter;
@@ -165,6 +175,11 @@ NumericMatrix par_temp
 		}
 	}
 
+	// Write the parameter buffer
+	ocl.write_buffer<Dvec&>(par, 2, cfg.NPARS, true);
+	// Write the RNG states
+	ocl.write_buffer<Uvec&>(rng, 4, 1, false);
+
 	// Set the numeric vector that will hold all the samples
 	const int col_extra = 1;
 	NumericMatrix samples(draws, (cfg.NPARS + col_extra));
@@ -174,31 +189,21 @@ NumericMatrix par_temp
 	// And loop through the iterations
 	for (int iter = 0; iter < draws; iter++)
 	{
-		// Add the points to the par vector
-		pt_points(
-			par0, par1,
-			jump,
-			cfg,
-			run_avg,
-			iter);
-
-		// Set the parameter buffer
-		ocl.write_buffer<Dvec&>(par1, 2, cfg.NPARS, true);
-
+		// Set the Beta buffer
+		ocl.write_buffer<Dvec&>(beta, 3, 1, true);
 		// Run the kernel on all devices
 		ocl.run_kernel(kernel_name);
-
 		// Read result from GPU to here
-		ocl.read_buffer<Dvec&>(prior1, 0, 1, true);
-		ocl.read_buffer<Dvec&>(ll1,    1, 1, true);
+		ocl.read_buffer<Dvec&>(prior, 0, 1, true);
+		ocl.read_buffer<Dvec&>(ll,    1, 1, true);
 
 		// Kernel needs to have finished
 		ocl.finish();
 
 		// Calculate the next point
-		pt_calc(ll0, ll1,
-				prior0, prior1,
-				par0, par1,
+		pt_calc(ll,
+				prior,
+				par,
 				beta, run_avg, cfg, samples, iter,
 				mbv);
 
@@ -209,8 +214,8 @@ NumericMatrix par_temp
 
 		Rcout << "@@main: iter " << iter
 		<< " \tpost: " << samples.at(iter, 0)
-		<< " \tpar[" << show_sd << "]: " << samples.at(iter, show_sd + 1)
-		<< " \tsd[" << show_sd << "]: " << jump.at(show_sd)
+		<< " \tpar["   << show_sd << "]: " << samples.at(iter, show_sd + 1)
+		<< " \tsd["    << show_sd << "]: " << jump.at(show_sd)
 		<< std::endl;
 	}
 

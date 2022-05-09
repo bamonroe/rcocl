@@ -8,8 +8,9 @@ typedef NumericVector nvec;
 typedef NumericMatrix nmat;
 
 class Dvec;
-class OclHandler;
 class Ivec;
+class Uvec;
+class OclHandler;
 class rvar;
 
 // @struct A Node of the binary tree
@@ -113,6 +114,24 @@ class Ivec {
 		int *getv(int di);
 };
 
+class Uvec {
+	private:
+		// The vector of vectors that will hold the actual values
+		std::vector<std::vector<uint>> val;
+		// Keep track of the handler
+		const OclHandler *ocl;
+		// The multiplier. Basically 1 for the log-posterior, and NPARS for the
+		// paramters
+		int m;
+	public:
+		std::vector<int> wi;
+		int ndev;
+		Uvec(const OclHandler *ocl_in, int mult);
+		uint *geti(int wi);
+		uint at(int wi);
+		uint *getv(int di);
+};
+
 class OclHandler {
 	private:
 		std::vector<ocl_pairs>               pairs;
@@ -127,11 +146,15 @@ class OclHandler {
 		double* get_ptr(double* in, int d) { return (in); }
 		int*    get_ptr(Ivec& in,   int d) { return (in.getv(d)); }
 		int*    get_ptr(int* in,    int d) { return (in); }
+		uint*   get_ptr(Uvec& in,   int d) { return (in.getv(d)); }
+		uint*   get_ptr(uint* in,   int d) { return (in); }
 		// Functions to get sizes for read/writing to buffers dynamically
 		int get_size(Dvec& in)   { return (sizeof(double)); }
 		int get_size(Ivec& in)   { return (sizeof(int)); }
+		int get_size(Uvec& in)   { return (sizeof(uint)); }
 		int get_size(double* in) { return (sizeof(double)); }
 		int get_size(int* in)    { return (sizeof(int)); }
+		int get_size(uint* in)   { return (sizeof(uint)); }
 
 	public:
 		std::vector<std::vector<cl::Buffer>> buffers;
@@ -264,12 +287,9 @@ void pt_points(
 );
 
 void pt_calc(
-	Dvec &ll0,
-	Dvec &ll1,
-	Dvec &prior0,
-	Dvec &prior1,
-	Dvec &par0,
-	Dvec &par1,
+	Dvec &ll,
+	Dvec &prior,
+	Dvec &par,
 	Dvec &beta,
 	rvar &run_avg,
 	bconf &cfg,
