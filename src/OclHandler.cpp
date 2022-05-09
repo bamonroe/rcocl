@@ -116,33 +116,33 @@ OclHandler::OclHandler(List &dev, String &code)
 
 void OclHandler::finish()
 {
-	for (int i = 0; i < (*this).ndev; i++)
+	for (int i = 0; i < this->ndev; i++)
 	{
-		(*this).queues[i].finish();
+		this->queues[i].finish();
 	}
 }
 
 void OclHandler::run_kernel(std::string kernel_name)
 {
 
-	for (int i = 0; i < (*this).ndev; i++)
+	for (int i = 0; i < this->ndev; i++)
 	{
 		// Run the kernel
-		(*this).kernels[i] = cl::Kernel((*this).programs[i], kernel_name.c_str());
+		this->kernels[i] = cl::Kernel(this->programs[i], kernel_name.c_str());
 		for (int j = 0; j < (int)buffers[i].size() ; j++)
 		{
-			(*this).kernels[i].setArg(j, buffers[i][j]);
+			this->kernels[i].setArg(j, buffers[i][j]);
 		}
-		(*this).queues[i].enqueueNDRangeKernel((*this).kernels[i],
+		this->queues[i].enqueueNDRangeKernel(this->kernels[i],
 			cl::NullRange,
-			cl::NDRange((*this).work_items[i]),
+			cl::NDRange(this->work_items[i]),
 			cl::NullRange);
 	}
 }
 
 int OclHandler::bnum()
 {
-	return((*this).buffers[0].size());
+	return(this->buffers[0].size());
 }
 
 int OclHandler::bi()

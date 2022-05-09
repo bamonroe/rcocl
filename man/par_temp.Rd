@@ -4,20 +4,20 @@
 \alias{par_temp}
 \title{Parallel Tempering MCMC}
 \usage{
-par_temp(kernel_code, dat, choice, config, init, jump)
+par_temp(kernel_code, choice, config, init, jump, ddat, idat)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
-
-\item{dat}{The non-choice data}
-
-\item{choice}{The vector of choices}
 
 \item{config}{A list of configuration items}
 
 \item{init}{The initial parameters}
 
 \item{jump}{The jump standard deviations}
+
+\item{ddat}{Double precision data}
+
+\item{idat}{Integer data}
 }
 \description{
 Parallel Tempering MCMC

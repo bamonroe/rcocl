@@ -14,21 +14,22 @@ using namespace Rcpp;
 
 //' @title Parallel Tempering MCMC
 //' @param kernel_code The code for the kernel
-//' @param dat         The non-choice data
-//' @param choice      The vector of choices
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
 //' @param jump        The jump standard deviations
+//' @param ddat        Double precision data
+//' @param idat        Integer data
 //' @export par_temp
 // [[Rcpp::export]]
 NumericMatrix par_temp
 (
 	String kernel_code,
-	NumericMatrix dat,
 	IntegerVector choice,
 	List config,
 	NumericVector init,
-	NumericVector jump
+	NumericVector jump,
+	NumericMatrix ddat,
+	IntegerMatrix idat
 )
 {
 	// Number of rows in the data
@@ -72,17 +73,24 @@ NumericMatrix par_temp
 	// Add the likelihood column
 	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
 	// Add column for parameters
-	ocl.make_buffer(CL_MEM_READ_ONLY, "double", cfg.NPARS, true);
+	ocl.make_buffer(CL_MEM_READ_WRITE, "double", cfg.NPARS, true);
+	// Add column for the standard deviation of the proposal distributions
+	ocl.make_buffer(CL_MEM_READ_WRITE, "double", cfg.NPARS, true);
+	// Add the beta parameters for tempering
+	ocl.make_buffer(CL_MEM_WRITE_ONLY, "uint", 1, true);
 
 	// Add the double vectors, and write them
-	for (int i = 0; i < dat.ncol(); i++)
+	for (int i = 0; i < ddat.ncol(); i++)
 	{
 		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
-		ocl.write_buffer<double*>(dat.column(i).begin(), ocl.bi(), nrows, false);
+		ocl.write_buffer<double*>(ddat.column(i).begin(), ocl.bi(), nrows, false);
 	}
 	// Add the int vectors
-	ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
-	ocl.write_buffer<int*>(choice.begin(), ocl.bi(), nrows, false);
+	for (int i = 0; i < idat.ncol(); i++)
+	{
+		ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
+		ocl.write_buffer<int*>(idat.column(i).begin(), ocl.bi(), nrows, false);
+	}
 
 	// Everything up to here needs to have finished
 	ocl.finish();

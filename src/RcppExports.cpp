@@ -11,24 +11,25 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // par_temp
-NumericMatrix par_temp(String kernel_code, NumericMatrix dat, IntegerVector choice, List config, NumericVector init, NumericVector jump);
-RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP datSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP) {
+NumericMatrix par_temp(String kernel_code, IntegerVector choice, List config, NumericVector init, NumericVector jump, NumericMatrix ddat, IntegerMatrix idat);
+RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP choiceSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP ddatSEXP, SEXP idatSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
     Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
-    Rcpp::traits::input_parameter< NumericMatrix >::type dat(datSEXP);
     Rcpp::traits::input_parameter< IntegerVector >::type choice(choiceSEXP);
     Rcpp::traits::input_parameter< List >::type config(configSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
-    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, dat, choice, config, init, jump));
+    Rcpp::traits::input_parameter< NumericMatrix >::type ddat(ddatSEXP);
+    Rcpp::traits::input_parameter< IntegerMatrix >::type idat(idatSEXP);
+    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, choice, config, init, jump, ddat, idat));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
-    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 6},
+    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 7},
     {NULL, NULL, 0}
 };
 

@@ -3,13 +3,13 @@
 
 #' @title Parallel Tempering MCMC
 #' @param kernel_code The code for the kernel
-#' @param dat         The non-choice data
-#' @param choice      The vector of choices
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param jump        The jump standard deviations
+#' @param ddat        Double precision data
+#' @param idat        Integer data
 #' @export par_temp
-par_temp <- function(kernel_code, dat, choice, config, init, jump) {
-    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, dat, choice, config, init, jump)
+par_temp <- function(kernel_code, choice, config, init, jump, ddat, idat) {
+    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, choice, config, init, jump, ddat, idat)
 }
 

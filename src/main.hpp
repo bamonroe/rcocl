@@ -13,7 +13,7 @@ class Ivec;
 class rvar;
 
 // @struct A Node of the binary tree
-// @var id Where this node sits in the nodes vector - potentially good to keep track of
+// @var id Where his node sits in the nodes vector - potentially good to keep track of
 // @var s_point true if the stay point has no subtrees
 // @var j_point true if the jump point has no subtrees
 // @var parent the number of the parent node
@@ -148,7 +148,6 @@ class OclHandler {
 		int bnum();
 		int bi();
 
-
 		void make_buffer(int cl_mem, std::string type, int nelem, bool times_wi)
 		{
 			// Some are ints, some are doubles
@@ -159,24 +158,30 @@ class OclHandler {
 			} else if (type == "int")
 			{
 				size = sizeof(int);
+			} else if (type == "uint")
+			{
+				size = sizeof(uint);
+			} else if (type == "float")
+			{
+				size = sizeof(float);
 			}
 
 			// Instantiate the buffers vector if it doesn't already exist
-			if ((*this).buffers.size() != (*this).ndev) {
-				for (int d = 0; d < (*this).ndev; d++)
+			if (this->buffers.size() != this->ndev) {
+				for (int d = 0; d < this->ndev; d++)
 				{
-					(*this).buffers.push_back(std::vector<cl::Buffer>());
+					this->buffers.push_back(std::vector<cl::Buffer>());
 				}
 			}
 
 			int twi;
-			for (int d = 0; d < (*this).ndev; d++)
+			for (int d = 0; d < this->ndev; d++)
 			{
 				// Some buffers need dev-specific sizes
-				twi = times_wi ? (*this).work_items[d] : 1;
+				twi = times_wi ? this->work_items[d] : 1;
 				// Make the buffer
-				(*this).buffers[d].push_back(
-					cl::Buffer((*this).contexts[d], cl_mem, nelem * size * twi)
+				this->buffers[d].push_back(
+					cl::Buffer(this->contexts[d], cl_mem, nelem * size * twi)
 				);
 			}
 		}
@@ -188,11 +193,11 @@ class OclHandler {
 			int size = get_size(out);
 
 			int twi;
-			for (int d = 0; d < (*this).ndev; d++)
+			for (int d = 0; d < this->ndev; d++)
 			{
 				// Some buffers need dev-specific sizes
-				twi = times_wi ? (*this).work_items[d] : 1;
-				(*this).queues[d].enqueueReadBuffer((*this).buffers[d][bnum],
+				twi = times_wi ? this->work_items[d] : 1;
+				this->queues[d].enqueueReadBuffer(this->buffers[d][bnum],
 					CL_TRUE,
 					0,
 					nelem * size * twi,
@@ -207,13 +212,13 @@ class OclHandler {
 			int size = get_size(in);
 
 			int twi;
-			for (int d = 0; d < (*this).ndev; d++)
+			for (int d = 0; d < this->ndev; d++)
 			{
 				// Some buffers need dev-specific sizes
-				twi = times_wi ? (*this).work_items[d] : 1;
+				twi = times_wi ? this->work_items[d] : 1;
 
 				// Actually do the writing
-				(*this).queues[d].enqueueWriteBuffer((*this).buffers[d][bnum],
+				this->queues[d].enqueueWriteBuffer(this->buffers[d][bnum],
 					CL_FALSE,
 					0,
 					nelem * size * twi,
