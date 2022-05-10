@@ -40,17 +40,10 @@ NumericMatrix par_temp
 
 	// The name of the kernel
 	std::string kernel_name = config["kernel_name"];
-	// Are we adjusting the jump_sd or not?
-	bool adj_jump = config["adjust"];
-	NumericVector adj_bounds = config["adj_bounds"];
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
 	// The device number
 	List dlist = config["dlist"];
-	// wwhen to adjust the multiplier
-	int miter = config["miter"];
-	// How long before you adjust the jump vector to the standard deviation
-	int burn_sd = config["burn_sd"];
 
 	// Now actually begin initializing the OpenCL stuff
 	// Get all platforms (drivers)
@@ -60,8 +53,6 @@ NumericMatrix par_temp
 	bconf cfg = {
 		npar,
 		ocl.totalwi,
-		miter,
-		burn_sd,
 	};
 
 	// Keep track of running average of the acceptance ratio

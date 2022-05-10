@@ -21,6 +21,7 @@ void pt_calc(
 	mbvec &mbv
 )
 {
+
 	// Store the result of the chain associated with beta == 1 as the sample
 	const int i = mbv.bm.at(cfg.POINTS - 1);
 	// Prior

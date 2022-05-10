@@ -46,8 +46,6 @@ struct bconf
 {
 	int NPARS;
 	int POINTS;
-	int MITER;
-	int burn_sd;
 };
 
 struct ravg
@@ -256,10 +254,9 @@ class rvar {
 	std::vector<double> m1;
 	std::vector<double> m2;
 	int npar;
-
 	std::vector<double> nz;
-
 	double lstd;
+	int burn_sd;
 
 	public:
 	int    nz_count;

@@ -30,7 +30,7 @@ void rvar::update(Dvec &par, NumericVector &jump, int iter, bconf &cfg)
 			pi++;
 		}
 	}
-	else if (iter < cfg.burn_sd)
+	else if (iter < burn_sd)
 	{
 		for (int i = 0; i < npar; i++)
 		{
@@ -84,7 +84,8 @@ rvar::rvar(bconf cfg)
 	m2 = std::vector<double>(cfg.NPARS);
 	npar = cfg.NPARS;
 	m = 1;
-	nz_num = cfg.MITER;
+	nz_num = 1;
+	burn_sd = 10;
 
 	nz = std::vector<double>(nz_num);
 	nz_count = 0;
