@@ -221,15 +221,6 @@ struct mbvec {
 	Ovec<int> bm;
 };
 
-void pt_points(
-	Ovec<double> &par0,
-	Ovec<double> &par1,
-	nvec &jump_sd,
-	bconf &cfg,
-	rvar &ravg,
-	int iter
-);
-
 void pt_calc(
 	Ovec<double> &ll,
 	Ovec<double> &prior,
