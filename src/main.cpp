@@ -59,32 +59,32 @@ NumericMatrix par_temp
 	rvar run_avg(cfg);
 
 	// Add the prior column
-	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
+	ocl.make_buffer<double>(CL_MEM_WRITE_ONLY, 1, true);
 	// Add the likelihood column
-	ocl.make_buffer(CL_MEM_WRITE_ONLY, "double", 1, true);
+	ocl.make_buffer<double>(CL_MEM_WRITE_ONLY, 1, true);
 	// Add column for parameters
-	ocl.make_buffer(CL_MEM_READ_WRITE, "double", cfg.NPARS, true);
+	ocl.make_buffer<double>(CL_MEM_READ_WRITE, cfg.NPARS, true);
 	// Add the beta parameters for tempering
-	ocl.make_buffer(CL_MEM_READ_ONLY,  "double", 1, true);
+	ocl.make_buffer<double>(CL_MEM_READ_ONLY, 1, true);
 	// Add column to hold the state for RNG
-	ocl.make_buffer(CL_MEM_READ_WRITE, "uint", 1, true);
+	ocl.make_buffer<uint>(CL_MEM_READ_WRITE, 1, true);
 
 	// Add column for the standard deviation of the proposal distributions
 	// and write it to devices right away
-	ocl.make_buffer(CL_MEM_READ_ONLY, "double", cfg.NPARS, false);
+	ocl.make_buffer<double>(CL_MEM_READ_ONLY, cfg.NPARS, false);
 	ocl.write_buffer<double*>(jump.begin(), ocl.bi(), cfg.NPARS, false);
 
 	// Add the double vectors, and write them
 	for (int i = 0; i < ddat.ncol(); i++)
 	{
-		ocl.make_buffer(CL_MEM_READ_ONLY, "double", nrows, false);
+		ocl.make_buffer<double>(CL_MEM_READ_ONLY, nrows, false);
 		ocl.write_buffer<double*>(ddat.column(i).begin(), ocl.bi(), nrows, false);
 	}
 
 	// Add the int vectors
 	for (int i = 0; i < idat.ncol(); i++)
 	{
-		ocl.make_buffer(CL_MEM_READ_ONLY, "int", nrows, false);
+		ocl.make_buffer<int>(CL_MEM_READ_ONLY, nrows, false);
 		ocl.write_buffer<int*>(idat.column(i).begin(), ocl.bi(), nrows, false);
 	}
 
@@ -92,20 +92,20 @@ NumericMatrix par_temp
 	ocl.finish();
 
 	// Set the array that will hold the prior
-	Dvec prior(&ocl, 1);
+	Ovec<double> prior(&ocl, 1);
 	// Set the array that will hold the likelihoods
-	Dvec ll(&ocl, 1);
+	Ovec<double> ll(&ocl, 1);
 	// The arrary for the parameters
-	Dvec par(&ocl, cfg.NPARS); // Initial
+	Ovec<double> par(&ocl, cfg.NPARS); // Initial
 	// The arrays for the tempering parameters
-	Dvec beta(&ocl, 1);
+	Ovec<double> beta(&ocl, 1);
 	std::vector<double> beta_vec(cfg.POINTS);
 	// The arrays for the RNG states
-	Uvec rng(&ocl, 1);
+	Ovec<uint> rng(&ocl, 1);
 	// The arrays keeping track of the beta assigned to each machine
 	mbvec mbv = {
-		Ivec(&ocl, 1),
-		Ivec(&ocl, 1)
+		Ovec<int>(&ocl, 1),
+		Ovec<int>(&ocl, 1)
 	};
 
 	// Initialize the parameter vector
@@ -140,8 +140,8 @@ NumericMatrix par_temp
 				par_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = std::numeric_limits<double>::lowest() / 2;
-			*prior_init = std::numeric_limits<double>::lowest() / 2;
+			*like_init  = sqrt(std::numeric_limits<double>::lowest());
+			*prior_init = sqrt(std::numeric_limits<double>::lowest());
 			// Set the Beta parameters to a mesh grid
 			*beta_init = (double) counter / denom;
 			beta_vec.at(counter) = *beta_init;
@@ -161,13 +161,13 @@ NumericMatrix par_temp
 	}
 
 	// Write the prior buffer
-	ocl.write_buffer<Dvec&>(prior, 0, 1, true);
+	ocl.write_buffer<Ovec<double>&>(prior, 0, 1, true);
 	// Write the likelihood buffer
-	ocl.write_buffer<Dvec&>(ll, 1, 1, true);
+	ocl.write_buffer<Ovec<double>&>(ll, 1, 1, true);
 	// Write the parameter buffer
-	ocl.write_buffer<Dvec&>(par, 2, cfg.NPARS, true);
+	ocl.write_buffer<Ovec<double>&>(par, 2, cfg.NPARS, true);
 	// Write the RNG states
-	ocl.write_buffer<Uvec&>(rng, 4, 1, true);
+	ocl.write_buffer<Ovec<uint>&>(rng, 4, 1, true);
 
 	// Set the numeric vector that will hold all the samples
 	NumericMatrix samples(draws, (cfg.NPARS + 1));
@@ -178,13 +178,13 @@ NumericMatrix par_temp
 	for (int iter = 0; iter < draws; iter++)
 	{
 		// Set the Beta buffer
-		ocl.write_buffer<Dvec&>(beta, 3, 1, true);
+		ocl.write_buffer<Ovec<double>&>(beta, 3, 1, true);
 		// Run the kernel on all devices
 		ocl.run_kernel(kernel_name);
 		// Read result from GPU to here
-		ocl.read_buffer<Dvec&>(prior, 0, 1, true);
-		ocl.read_buffer<Dvec&>(ll,    1, 1, true);
-		ocl.read_buffer<Dvec&>(par,   2, cfg.NPARS, true);
+		ocl.read_buffer<Ovec<double>&>(prior, 0, 1, true);
+		ocl.read_buffer<Ovec<double>&>(ll,    1, 1, true);
+		ocl.read_buffer<Ovec<double>&>(par,   2, cfg.NPARS, true);
 		// Kernel needs to have finished
 		ocl.finish();
 

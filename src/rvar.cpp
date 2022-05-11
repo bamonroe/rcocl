@@ -13,7 +13,7 @@ void rvar::mult(nvec &adj_bounds)
 
 };
 
-void rvar::update(Dvec &par, NumericVector &jump, int iter, bconf &cfg)
+void rvar::update(Ovec<double> &par, NumericVector &jump, int iter, bconf &cfg)
 {
 
 	double *pi = par.geti(0);

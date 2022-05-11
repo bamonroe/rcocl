@@ -10,10 +10,10 @@
 using namespace Rcpp;
 
 void pt_calc(
-	Dvec &ll,
-	Dvec &prior,
-	Dvec &par,
-	Dvec &beta,
+	Ovec<double> &ll,
+	Ovec<double> &prior,
+	Ovec<double> &par,
+	Ovec<double> &beta,
 	std::vector<double> &beta_vec,
 	bconf &cfg,
 	NumericMatrix &samples,
