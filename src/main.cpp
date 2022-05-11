@@ -99,6 +99,7 @@ NumericMatrix par_temp
 	Dvec par(&ocl, cfg.NPARS); // Initial
 	// The arrays for the tempering parameters
 	Dvec beta(&ocl, 1);
+	std::vector<double> beta_vec(cfg.POINTS);
 	// The arrays for the RNG states
 	Uvec rng(&ocl, 1);
 	// The arrays keeping track of the beta assigned to each machine
@@ -143,8 +144,9 @@ NumericMatrix par_temp
 			*prior_init = std::numeric_limits<double>::lowest() / 2;
 			// Set the Beta parameters to a mesh grid
 			*beta_init = (double) counter / denom;
+			beta_vec.at(counter) = *beta_init;
 			// Set the initial RNG state to be equal to the work item index
-			*rng_init = (counter + 1) * 1000 + round(R::runif(0, 1000)) ;
+			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
 			// Initialize at identity
 			*mb = counter;
 			*bm = counter;
@@ -165,7 +167,7 @@ NumericMatrix par_temp
 	// Write the parameter buffer
 	ocl.write_buffer<Dvec&>(par, 2, cfg.NPARS, true);
 	// Write the RNG states
-	ocl.write_buffer<Uvec&>(rng, 4, 1, false);
+	ocl.write_buffer<Uvec&>(rng, 4, 1, true);
 
 	// Set the numeric vector that will hold all the samples
 	NumericMatrix samples(draws, (cfg.NPARS + 1));
@@ -190,7 +192,9 @@ NumericMatrix par_temp
 		pt_calc(ll,
 				prior,
 				par,
-				beta, run_avg, cfg, samples, iter,
+				beta,
+				beta_vec,
+				cfg, samples, iter,
 				mbv);
 
 		Rcout << "@@main: iter " << iter

@@ -231,13 +231,11 @@ class OclHandler {
 		{
 			// Some are ints, some are doubles
 			int size = get_size(in);
-
 			int twi;
 			for (int d = 0; d < this->ndev; d++)
 			{
 				// Some buffers need dev-specific sizes
 				twi = times_wi ? this->work_items[d] : 1;
-
 				// Actually do the writing
 				this->queues[d].enqueueWriteBuffer(this->buffers[d][bnum],
 					CL_FALSE,
@@ -288,7 +286,7 @@ void pt_calc(
 	Dvec &prior,
 	Dvec &par,
 	Dvec &beta,
-	rvar &run_avg,
+	std::vector<double> &beta_vec,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,

@@ -14,7 +14,7 @@ void pt_calc(
 	Dvec &prior,
 	Dvec &par,
 	Dvec &beta,
-	rvar &run_avg,
+	std::vector<double> &beta_vec,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
@@ -47,8 +47,8 @@ void pt_calc(
 	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
 	{
 		// Tempering parameter 'i'
-		double b0 = beta.at(i);
-		double b1 = beta.at(i + 1);
+		double b0 = beta_vec.at(i);
+		double b1 = beta_vec.at(i + 1);
 
 		// What machine is running the beta referring to 'i'
 		int m0 = mbv.bm.at(i);
@@ -82,6 +82,8 @@ void pt_calc(
 	for (int i = 0; i < cfg.POINTS; i++)
 	{
 			int j = mbv.bm.at(i);
+			// Machine j gets beta i
 			*mbv.mb.geti(j) = i;
+			*beta.geti(j)   = beta_vec.at(i);
 	}
 };
