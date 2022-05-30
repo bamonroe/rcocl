@@ -19,7 +19,6 @@ using namespace Rcpp;
 //' @param jump        The jump standard deviations
 //' @param ddat        Double precision data
 //' @param idat        Integer data
-//' @export par_temp
 // [[Rcpp::export]]
 NumericMatrix par_temp
 (
