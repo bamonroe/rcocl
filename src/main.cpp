@@ -37,8 +37,6 @@ NumericMatrix par_temp
 	// Number of iterations
 	int draws = config["draws"];
 
-	// The name of the kernel
-	std::string kernel_name = config["kernel_name"];
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
 	// The device number
@@ -180,7 +178,7 @@ NumericMatrix par_temp
 		// Set the Beta buffer
 		ocl.write_buffer<Ovec<cl_double>&>(beta, 3, 1, true);
 		// Run the kernel on all devices
-		ocl.run_kernel(kernel_name);
+		ocl.run_kernel("mcmc");
 		// Read result from GPU to here
 		ocl.read_buffer<Ovec<cl_double>&>(prior, 0, 1, true);
 		ocl.read_buffer<Ovec<cl_double>&>(ll,    1, 1, true);

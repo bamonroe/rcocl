@@ -1,3 +1,11 @@
+set_default <- function(cfg, name, value) {
+  cn <- names(cfg)
+  if (! name %in% cn) {
+    cfg[name] <- value
+  }
+  cfg
+}
+
 #' @title Run MCMC sampler on gpu
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
@@ -16,8 +24,10 @@ gpu_mcmc <- function(
 ) {
 
   # Some terms are required in the config
-  required_cfg <- c("draws", "fn", "mcmc_runs")
-  if (any(! names(config) %in% required_cfg)) {
+  required_cfg <- c("draws", "fn", "mcmc_runs", "dlist")
+  check <- ! required_cfg %in% names(config)
+
+  if (any(check)) {
     msg <- paste0("Some required config items are missing:\n")
     msg <- paste0(
       msg,
@@ -29,29 +39,47 @@ gpu_mcmc <- function(
     stop(msg)
   }
 
+  # Some terms are forbidden in the config
+  required_cfg <- c("nrows", "npar")
+  if (any(names(config) %in% required_cfg)) {
+    msg <- paste0("Some required config items are forbidden:\n")
+    msg <- paste0(
+      msg,
+      paste(
+        names(config)[names(config) %in% required_cfg],
+        collapse = ",\n"
+      )
+    )
+    stop(msg)
+  }
+
   # Some names for the function are impermissible
   if (config$fn == "mcmc") stop("You can't name your function mcmc")
   # The data needs to be a matrix
   if (! is.matrix(ddat)) stop("ddat must be a numeric matrix")
   if (! is.matrix(idat)) stop("idat must be a matrix")
-  # The initial paramters need to be a numeric vector
-  if (! is.vector(init, mode = "numeric")) {
-    stop("init needs to be a numeric vector")
-  }
-  # We need to know the number of parameters often
-  npar <- length(init)
-
   # Coerce idat to be an integer matrix
-  idat <- t(apply(idat, 2, as.integer))
+  idat <- apply(idat, 2, as.integer)
   # Need to have the same number of rows
   if (nrow(idat) != nrow(ddat)) {
     stop("idat and ddat need to have the same number of rows")
   }
 
-  # The kernel_code can be a file name
-  if (file.exists(kernel_code)) {
-    kernel_code <- get_file(kernel_code)
+  # The initial paramters need to be a numeric vector
+  if (! is.vector(init, mode = "numeric")) {
+    stop("init needs to be a numeric vector")
   }
+
+  # Add a few extra items here and there
+  # We need to know the number of parameters often
+  npar         <- length(init)
+
+  # Some things need to be overwritten
+  config$nrows <- nrow(ddat)
+  config$npar  <- npar
+  # Some things are optional
+  config <- set_default(config, "show_sd", 0)
+
 
   # Some names are going to be overwritten, just stop the user here. I could
   # warn them, but they shouldn't be doing this and probably don't mean to be.
@@ -67,6 +95,11 @@ gpu_mcmc <- function(
   constants["NPAR"]      <- npar
   constants["MCMC_RUNS"] <- config$mcmc_runs
 
+  # The kernel_code can be a file name
+  if (file.exists(kernel_code)) {
+    kernel_code <- get_file(kernel_code)
+  }
+
   # Generate the kernel code
   code <- c(
     # Make define statements
@@ -78,15 +111,16 @@ gpu_mcmc <- function(
     # Make the kernel code
     make_mcmc_kern(
       ncol(ddat),
-      ncol(icols),
+      ncol(idat),
       config$fn
     )
   )
+  code <- paste(code, collapse = "\n\n")
 
   samples <- par_temp(
     kernel_code = code,
     config = config,
-    init = pars,
+    init = init,
     jump = jump,
     ddat = ddat,
     idat = idat

@@ -8,7 +8,6 @@
 #' @param jump        The jump standard deviations
 #' @param ddat        Double precision data
 #' @param idat        Integer data
-#' @export par_temp
 par_temp <- function(kernel_code, config, init, jump, ddat, idat) {
     .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, config, init, jump, ddat, idat)
 }
