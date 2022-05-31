@@ -1,3 +1,4 @@
+
 dists <- "
 #define PI 3.14159265358979
 #define SQ2PI 2.506628274631
@@ -72,6 +73,32 @@ rtype ldbeta(rtype x, rtype a, rtype b)
 {
 	rtype den = log(powr((rtype)x,(rtype) a - 1.0)) + log(powr((rtype)1 - x, (rtype)b - 1.0)) - lbeta(a, b);
 	return(den);
+};
+
+void norm_to_lnnorm(double m, double s, double* out)
+{
+	double m2 = pown(m, 2);
+	double s2 = pown(s, 2);
+
+	out[0] = log(m2 / sqrt(m2 + s2));
+	out[1] = sqrt(log(1 + (s2 / m2)));
+}
+
+// This is defined in terms of the mean and standard deviation _of the log-normal distribution_
+double dlnorm(double x, double m, double s)
+{
+
+	double p[2];
+	norm_to_lnnorm(m, s, p);
+
+	double o = (1 / (x * p[1] * SQ2PI));
+	double n = log(x) - p[0];
+	n = -n * n;
+	n = exp(n / (2 * p[1] * p[1]));
+
+	o = o * n;
+
+	return o;
 };
 "
 
@@ -149,7 +176,7 @@ mcmc_pieces <- list(
     // Take the difference
     ratio   = final_proposed - final_current;
     // Get the min BEFORE exponentiation to avoid overflow
-    ratio   = min(0.0, ratio);
+    ratio   = min((double) 0.0, ratio);
     // Then exponentiate
     ratio   = exp(ratio);
     resolve = runif(&s);

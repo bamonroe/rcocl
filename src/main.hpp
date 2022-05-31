@@ -101,7 +101,7 @@ class OclHandler {
 				// Some buffers need dev-specific sizes
 				twi = times_wi ? this->work_items[d] : 1;
 				this->queues[d].enqueueReadBuffer(this->buffers[d][bnum],
-					CL_TRUE,
+					CL_FALSE,
 					0,
 					nelem * size * twi,
 					get_ptr(out, d));
