@@ -69,6 +69,9 @@ gpu_mcmc <- function(
   if (! is.vector(init, mode = "numeric")) {
     stop("init needs to be a numeric vector")
   }
+  if (any(!is.finite(init))) {
+    stop("All values of init need to be finite")
+  }
 
   # Add a few extra items here and there
   # We need to know the number of parameters often
