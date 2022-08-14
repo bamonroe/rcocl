@@ -6,6 +6,46 @@ set_default <- function(cfg, name, value) {
   cfg
 }
 
+code_creator <- function(config, kernel_code, npar, ddat, idat) {
+  # Some names are going to be overwritten, just stop the user here. I could
+  # warn them, but they shouldn't be doing this and probably don't mean to be.
+  constants <- config$constants
+  nc <- names(constants)
+  reserved_constants <- c("NPAR", "MCMC_RUNS")
+  if (any(nc %in% reserved_constants)) {
+    msg <- paste0("The following names cannot be used as constants:\n")
+    msg <- paste0(msg, paste(nc[nc %in% reserved_constants], collapse = ",\n"))
+    stop(msg)
+  }
+  # Anyway, let's add a few more
+  constants["NPAR"]      <- npar
+  constants["MCMC_RUNS"] <- config$mcmc_runs
+
+  # The kernel_code can be a file name
+  if (file.exists(kernel_code)) {
+    kernel_code <- get_file(kernel_code)
+  }
+
+  # Generate the kernel code
+  code <- c(
+    # Make define statements
+    make_defines(constants),
+    # Add code for distributions
+    dists,
+    # Add in the user code,
+    kernel_code,
+    # Make the kernel code
+    make_mcmc_kern(
+      ncol(ddat),
+      ncol(idat),
+      config$fn
+    )
+  )
+  code <- paste(code, collapse = "\n\n")
+  code
+
+}
+
 #' @title Run MCMC sampler on gpu
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
@@ -18,7 +58,6 @@ gpu_mcmc <- function(
   kernel_code,
   config,
   init,
-  jump,
   ddat,
   idat
 ) {
@@ -84,47 +123,28 @@ gpu_mcmc <- function(
   config <- set_default(config, "show_sd", 0)
 
 
-  # Some names are going to be overwritten, just stop the user here. I could
-  # warn them, but they shouldn't be doing this and probably don't mean to be.
-  constants <- config$constants
-  nc <- names(constants)
-  reserved_constants <- c("NPAR", "MCMC_RUNS")
-  if (any(nc %in% reserved_constants)) {
-    msg <- paste0("The following names cannot be used as constants:\n")
-    msg <- paste0(msg, paste(nc[nc %in% reserved_constants], collapse = ",\n"))
-    stop(msg)
-  }
-  # Anyway, let's add a few more
-  constants["NPAR"]      <- npar
-  constants["MCMC_RUNS"] <- config$mcmc_runs
+  config0 <- config
+  config0$mcmc_runs <- config$pre_mcmc
+  config0$draws <- config$pre_draws
 
-  # The kernel_code can be a file name
-  if (file.exists(kernel_code)) {
-    kernel_code <- get_file(kernel_code)
-  }
+  code <- code_creator(config0, kernel_code, npar, ddat, idat)
 
-  # Generate the kernel code
-  code <- c(
-    # Make define statements
-    make_defines(constants),
-    # Add code for distributions
-    dists,
-    # Add in the user code,
-    kernel_code,
-    # Make the kernel code
-    make_mcmc_kern(
-      ncol(ddat),
-      ncol(idat),
-      config$fn
-    )
+  samples0 <- par_barker(
+    kernel_code = code,
+    config = config0,
+    init = init,
+    jump = rep(config0$pre_jump, npar),
+    ddat = ddat,
+    idat = idat
   )
-  code <- paste(code, collapse = "\n\n")
+  init <- samples0[nrow(samples0), 2:(npar + 1)]
 
+  code <- code_creator(config, kernel_code, npar, ddat, idat)
   samples <- par_temp(
     kernel_code = code,
     config = config,
     init = init,
-    jump = jump,
+    jump = rep(config$jump, npar),
     ddat = ddat,
     idat = idat
   )

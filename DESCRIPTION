@@ -10,4 +10,4 @@ LazyData: true
 maintainer: 'Brian Albert Monroe' <brianalbertmonroe@gmail.com>
 LinkingTo: Rcpp
 Imports: Rcpp
-RoxygenNote: 7.2.0
+RoxygenNote: 7.2.1
