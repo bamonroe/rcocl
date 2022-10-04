@@ -140,7 +140,7 @@ gpu_mcmc <- function(
   init <- samples0[nrow(samples0), 2:(npar + 1)]
 
   code <- code_creator(config, kernel_code, npar, ddat, idat)
-  samples <- par_temp(
+  out <- par_temp(
     kernel_code = code,
     config = config,
     init = init,
@@ -149,10 +149,21 @@ gpu_mcmc <- function(
     idat = idat
   )
 
-  samples <- as.data.frame(samples)
+  samples <- as.data.frame(out[[3]])
   colnames(samples) <- c("posterior", paste0("theta", seq_len(npar)))
   samples$iter <- seq_len(nrow(samples))
 
-  samples
+  rrates <- out[[1]]
+  betas  <- out[[2]]
+
+  rrates <- rrates[which(seq_len(nrow(rrates)) %% 2 == 1), ]
+  betas  <- betas[which(seq_len(nrow(betas)) %% 2 == 1), ]
+
+  out[[1]] <- rrates
+  out[[2]] <- betas
+  out[[3]] <- samples
+
+  names(out) <- c("rejections", "betas", "samples")
+  out
 
 }

@@ -15,6 +15,9 @@ void pt_calc(
 	Ovec<double> &par,
 	Ovec<double> &beta,
 	std::vector<double> &beta_vec,
+	std::vector<double> &beta_rrate,
+	NumericMatrix &beta_samples,
+	NumericMatrix &beta_r_samples,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
@@ -43,8 +46,10 @@ void pt_calc(
 	NumericVector rvec = runif(cfg.POINTS);
 	// Now we need to do the communication phase.
 	// We need to alternate between evens and odds
+	int ival = iter % 2 == 0 ? 0 : 1;
+
 	#pragma omp parallel for
-	for (int i = iter % 2 == 0 ? 0 : 1; i < (cfg.POINTS  - 1); i += 2)
+	for (int i = ival; i < (cfg.POINTS  - 1); i += 2)
 	{
 		// Tempering parameter 'i'
 		double b0 = beta_vec.at(i);
@@ -76,7 +81,87 @@ void pt_calc(
 			*mbv.bm.geti(i)     = m1;
 			*mbv.bm.geti(i + 1) = m0;
 		}
+
+		// Running mean of rejection rates
+		//beta_rrate.at(i) += (alpha - beta_rrate.at(i)) / iter;
+		beta_rrate.at(i + 1) += 1.0 - alpha;
+
+		int v = iter % 2 == 0 ? iter : iter - 1;
+
+		beta_r_samples.at(v, i+1) = 1 - alpha;
+		beta_samples.at(v, i)     = beta_vec.at(i);
 	}
+
+	// If we're at an even iteration, then every beta_rrate has had a chance to
+	// be calculated
+	if (iter % cfg.BROUNDS == 0 && iter > 0)
+	{
+
+		double frate = 0;
+		Rcout << "rrates" << std::endl;
+		for (int i = 1; i < cfg.POINTS; i++)
+		{
+			//Rcout << 2 * beta_rrate.at(i) / cfg.BROUNDS << "  ";
+			frate = 2 * beta_rrate.at(i) / cfg.BROUNDS;
+			beta_rrate.at(i) += beta_rrate.at(i - 1);
+		}
+		Rcout << std::endl;
+		double blambda = 2 * beta_rrate.at(cfg.POINTS - 1) / cfg.BROUNDS / (cfg.POINTS - 1);
+
+		Rcout << "Final:\t" << frate << std::endl;
+
+		Rcout << "E(lambda):\t" << blambda << std::endl;
+
+		if (beta_rrate.at(cfg.POINTS - 1) != 0)
+		{
+
+			double lambda = beta_rrate.at(cfg.POINTS - 1) / (cfg.POINTS - 1);
+
+			double x0, x1, y0, y1, ys, xs;
+			x0 = 0.0;
+			y0 = 0.0;
+			ys = 0;
+
+			int j = 0;
+			y1 = beta_rrate.at(1);
+			x1 = beta_vec.at(1);
+
+
+			for (int i = 1; i < (cfg.POINTS - 1); i++)
+			{
+				ys += lambda;
+
+				//Rcout << "\n\n" << std::endl;
+				while (y1 < ys) {
+					j++;
+					y1 = beta_rrate.at(j);
+					x1 = beta_vec.at(j);
+					y0 = beta_rrate.at(j-1);
+					x0 = beta_vec.at(j-1);
+				}
+
+				// This is the interpolated point
+				xs = x0 + (x1 - x0) * (ys - y0) / (y1 - y0);
+				beta_vec.at(i) = xs;
+			}
+
+			beta_vec.at(cfg.POINTS - 1) = 1;
+
+		}
+
+		Rcout << "Final vec" << std::endl;
+		for (int i = 0; i < cfg.POINTS; i++)
+		{
+			if (i > (cfg.POINTS - 10))
+			{
+				Rcout << beta_vec.at(i) << "\t";
+			}
+			beta_rrate.at(i) = 0;
+		}
+		Rcout << std::endl;
+
+	}
+
 
 	// Re-determine the tracking vectors
 	for (int i = 0; i < cfg.POINTS; i++)
@@ -86,4 +171,7 @@ void pt_calc(
 			*mbv.mb.geti(j) = i;
 			*beta.geti(j)   = beta_vec.at(i);
 	}
+
+
+
 };

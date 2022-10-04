@@ -15,6 +15,7 @@ struct bconf
 {
 	int NPARS;
 	int POINTS;
+	int BROUNDS;
 };
 
 struct ravg
@@ -227,6 +228,9 @@ void pt_calc(
 	Ovec<double> &par,
 	Ovec<double> &beta,
 	std::vector<double> &beta_vec,
+	std::vector<double> &beta_rrate,
+	NumericMatrix &beta_samples,
+	NumericMatrix &beta_r_samples,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,

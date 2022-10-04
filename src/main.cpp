@@ -20,7 +20,7 @@ using namespace Rcpp;
 //' @param ddat        Double precision data
 //' @param idat        Integer data
 // [[Rcpp::export]]
-NumericMatrix par_temp
+List par_temp
 (
 	String kernel_code,
 	List config,
@@ -50,6 +50,7 @@ NumericMatrix par_temp
 	bconf cfg = {
 		npar,
 		ocl.totalwi,
+		config["beta_rounds"],
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -97,6 +98,9 @@ NumericMatrix par_temp
 	// The arrays for the tempering parameters
 	Ovec<cl_double> beta(&ocl, 1);
 	std::vector<cl_double> beta_vec(cfg.POINTS);
+	// Also implement a vector to catch the rejection rate per beta
+	std::vector<cl_double> beta_rrate(cfg.POINTS);
+	std::fill(beta_rrate.begin(), beta_rrate.end(), 0.0);
 	// The arrays for the RNG states
 	Ovec<cl_uint> rng(&ocl, 1);
 	// The arrays keeping track of the beta assigned to each machine
@@ -170,6 +174,10 @@ NumericMatrix par_temp
 	// Set the numeric vector that will hold all the samples
 	NumericMatrix samples(draws, (cfg.NPARS + 1));
 
+	// Keep track of betas and rejection rates
+	NumericMatrix beta_samples(draws, cfg.POINTS);
+	NumericMatrix beta_r_samples(draws, cfg.POINTS);
+
 	Rcout << "@@main: Staring iterations" << std::endl;
 
 	// And loop through the iterations
@@ -192,6 +200,9 @@ NumericMatrix par_temp
 				par,
 				beta,
 				beta_vec,
+				beta_rrate,
+				beta_samples,
+				beta_r_samples,
 				cfg, samples, iter,
 				mbv);
 
@@ -202,5 +213,7 @@ NumericMatrix par_temp
 		<< std::endl;
 	}
 
-	return samples;
+	List out = List::create(beta_r_samples, beta_samples, samples);
+
+	return out;
 };
