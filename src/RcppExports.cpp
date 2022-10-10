@@ -27,7 +27,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // par_temp
-NumericMatrix par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, NumericMatrix ddat, IntegerMatrix idat);
+List par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, NumericMatrix ddat, IntegerMatrix idat);
 RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP ddatSEXP, SEXP idatSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
