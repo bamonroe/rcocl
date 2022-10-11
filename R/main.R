@@ -122,22 +122,23 @@ gpu_mcmc <- function(
   # Some things are optional
   config <- set_default(config, "show_sd", 0)
 
+  if (config$pre_draws > 0) {
+    config0           <- config
+    config0$mcmc_runs <- config$pre_mcmc
+    config0$draws     <- config$pre_draws
 
-  config0 <- config
-  config0$mcmc_runs <- config$pre_mcmc
-  config0$draws <- config$pre_draws
+    code <- code_creator(config0, kernel_code, npar, ddat, idat)
 
-  code <- code_creator(config0, kernel_code, npar, ddat, idat)
-
-  samples0 <- par_barker(
-    kernel_code = code,
-    config = config0,
-    init = init,
-    jump = rep(config0$pre_jump, npar),
-    ddat = ddat,
-    idat = idat
-  )
-  init <- samples0[nrow(samples0), 2:(npar + 1)]
+    samples0 <- par_barker(
+      kernel_code = code,
+      config = config0,
+      init = init,
+      jump = rep(config0$pre_jump, npar),
+      ddat = ddat,
+      idat = idat
+    )
+    init <- samples0[nrow(samples0), 2:(npar + 1)]
+  }
 
   code <- code_creator(config, kernel_code, npar, ddat, idat)
   out <- par_temp(
