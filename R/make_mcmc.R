@@ -1,4 +1,3 @@
-
 dists <- "
 #define PI 3.14159265358979
 #define SQ2PI 2.506628274631
@@ -84,7 +83,7 @@ void norm_to_lnnorm(double m, double s, double* out)
 	out[1] = sqrt(log(1 + (s2 / m2)));
 }
 
-// This is defined in terms of the mean and standard deviation _of the log-normal distribution_
+// This is defined in terms of the mean and standard deviation of the log-normal distribution
 double dlnorm(double x, double m, double s)
 {
 
@@ -100,22 +99,32 @@ double dlnorm(double x, double m, double s)
 
 	return o;
 };
+
+// Inverse-Gamma density function
+double digamma(double x, double a, double b) {
+	int sign;
+	double v = lgamma_r(a, &sign);
+	double out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
+	return(exp(out));
+}
 "
 
 mcmc_pieces <- list(
   # First begins with mandatory stuff, and needs double columns
   # and integer columns appended
+  # Piece 1
 "void kernel mcmc (
   // first two args are mandatory
-  __global double* prior_out,
-  __global double* like_out,
-  __global double* par,
-  __global double* beta,
-  __global uint*   rng_state,
-  __global double* jump,
+  global double* prior_out,
+  global double* like_out,
+  global double* par,
+  global double* beta,
+  global uint*   rng_state,
+  global double* jump,
   // user args
 ",
   # Second piece continuts until the naming of the user defined function
+  # Piece 2
   ")
 {
   // The id for this worker
@@ -148,17 +157,24 @@ mcmc_pieces <- list(
   current[0] = isnan(current[0]) ? -FLT_MAX : current[0];
   current[1] = isnan(current[1]) ? -FLT_MAX : current[1];
 
+",
+
+  # Piece 3
+"
+",
+  # Piece 4
+  # Here we define the user function. I'm going to do a regex substitution, to
+  # avoid some other unneccessary stuff. Needs to have the double and integer
+  # columns appended.
+"
+  //barrier(CLK_LOCAL_MEM_FENCE);
+
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
 
     // Draw proposals from a random normal distribution
     for (int i = 0; i < NPAR; i++) {
       ppars[i] = rnorm(&s, pars[i], jump[i]);
     }
-",
-  # Here we define the user function. I'm going to do a regex substitution, to
-  # avoid some other unneccessary stuff. Needs to have the double and integer
-  # columns appended.
-"
     // The user-defined function
     @@function_name@@ (
       // first two args are mandatory
@@ -166,6 +182,7 @@ mcmc_pieces <- list(
       ppars,
       // user args
 ",
+  # Piece 5
   # Final piece doesn't need any work
 "
     );
@@ -204,11 +221,14 @@ mcmc_pieces <- list(
 }
 ")
 
-get_mcmc_cnames <- function(n, p = "double", spaces = 2, add_global = TRUE) {
+get_mcmc_cnames <- function(n, type = "double", name = "double", spaces = 2, prefix = "global") {
+  if (n == 0) {
+    return(NULL)
+  }
   spaces <- paste(rep(" ", spaces), collapse = "")
-  out <- paste0(p, seq_len(n))
-  if (add_global) {
-    out <- paste0(spaces, "__global ", p, "* ", out)
+  out <- paste0(name, seq_len(n))
+  if (prefix != "") {
+    out <- paste0(spaces, prefix, " ", type, "* ", out)
   } else {
     out <- paste0(spaces, out)
   }
@@ -216,33 +236,79 @@ get_mcmc_cnames <- function(n, p = "double", spaces = 2, add_global = TRUE) {
   out
 }
 
-get_dinames <- function(dcols, icols, spaces = 2, add_global = TRUE) {
-  dnames  <- get_mcmc_cnames(dcols, "double", spaces, add_global)
-  inames  <- get_mcmc_cnames(icols, "int", spaces, add_global)
-  dinames <- paste(c(dnames, inames), collapse = ",\n")
+get_dinames <- function(nitems, spaces = 2, add_scope = TRUE) {
+
+  gscope <- ifelse(add_scope, "global", "")
+  lscope <- ifelse(add_scope, "global", "")
+
+  us <- ifelse(add_scope, "_", "")
+
+  gdnames <- get_mcmc_cnames(nitems[["global"]][["double"]], "double", "gd",  spaces, gscope)
+  ginames <- get_mcmc_cnames(nitems[["global"]][["int"]],    "int",    "gi",  spaces, gscope)
+  ldnames <- get_mcmc_cnames(nitems[["local"]][["double"]],  "double", paste0(us, "ld"), spaces, lscope)
+  linames <- get_mcmc_cnames(nitems[["local"]][["int"]],     "int",    paste0(us, "li"), spaces, lscope)
+
+  dinames <- paste(c(gdnames, ginames, ldnames, linames), collapse = ",\n")
   dinames
 }
 
+dat_nitems <- function(dat) {
+  v <- c("global", "local")
+  o <- lapply(v, function(p) {
+    v <- c("double", "int")
+    o <- lapply(v, function(type) {
+      length(dat[[p]][[type]])
+    })
+    names(o) <- v
+    o
+  })
+  names(o) <- v
+  o
+}
+
+global_to_local <- function(dat, type = "double") {
+  out <- c()
+  s <- paste(rep(" ", 2), collapse = "")
+  v <- ifelse(type == "double", "ld", "li")
+  count <- 0
+  for (ldat in dat$local[[type]]) {
+    count <- count + 1
+    l <- length(ldat)
+    o <- paste0(s, "local ", type, " ", v, count, "[", l, "];\n")
+    o <- paste0(o, s, "for(int i = 0; i < ", length(ldat), "; i++) {\n")
+    o <- paste0(o, s, s, v, count, "[i] = _", v, count, "[i];\n")
+    o <- paste0(o, s, "}\n")
+    out <- c(out, o)
+  }
+  out <- paste(out, collapse = "\n")
+  out
+}
+
 # Make the mcmc kernel to export as OpenCL
-make_mcmc_kern <- function(dcols, icols, fn) {
+make_mcmc_kern <- function(dat, fn) {
+
+  nitems <- dat_nitems(dat)
 
   # Make sure the signature is correct
-  dinames <- get_dinames(dcols, icols, 2)
+  dinames <- get_dinames(nitems, spaces = 2, add_scope = TRUE)
   code    <- paste0(mcmc_pieces[[1]], dinames, "\n")
+  code    <- paste0(code, mcmc_pieces[[2]])
 
-  code <- paste0(code, mcmc_pieces[[2]])
+  code    <- paste0(code, "\n", global_to_local(dat, "double"))
+  code    <- paste0(code, "\n", global_to_local(dat, "int"))
 
-  dinames <- get_dinames(dcols, icols, 6, FALSE)
+  # Add the user function arguments
+  dinames <- get_dinames(nitems, spaces = 6, add_scope = FALSE)
   code <- paste0(
     code,
     "\n",
     gsub(
       pattern = "@@function_name@@",
       replacement = fn,
-      x = mcmc_pieces[[3]]
+      x = mcmc_pieces[[4]]
     ),
     dinames,
-    mcmc_pieces[[4]]
+    mcmc_pieces[[5]]
   )
 
   code

@@ -128,6 +128,7 @@ void OclHandler::finish()
 
 void OclHandler::run_kernel(std::string kernel_name)
 {
+	// Loop through all the devices
 	for (int i = 0; i < this->ndev; i++)
 	{
 		// Run the kernel

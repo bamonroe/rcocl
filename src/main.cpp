@@ -17,8 +17,7 @@ using namespace Rcpp;
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
 //' @param jump        The jump standard deviations
-//' @param ddat        Double precision data
-//' @param idat        Integer data
+//' @param dat        Double precision data
 // [[Rcpp::export]]
 List par_temp
 (
@@ -26,12 +25,9 @@ List par_temp
 	List config,
 	NumericVector init,
 	NumericVector jump,
-	NumericMatrix ddat,
-	IntegerMatrix idat
+	List          dat
 )
 {
-	// Number of rows in the data
-	int nrows = config["nrows"];
 	// Number of parameters
 	int npar = config["npar"];
 	// Number of iterations
@@ -72,18 +68,34 @@ List par_temp
 	ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, cfg.NPARS, false);
 	ocl.write_buffer<cl_double*>(jump.begin(), ocl.bi(), cfg.NPARS, false);
 
-	// Add the double vectors, and write them
-	for (int i = 0; i < ddat.ncol(); i++)
-	{
-		ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, nrows, false);
-		ocl.write_buffer<cl_double*>(ddat.column(i).begin(), ocl.bi(), nrows, false);
-	}
 
-	// Add the int vectors
-	for (int i = 0; i < idat.ncol(); i++)
-	{
-		ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, nrows, false);
-		ocl.write_buffer<cl_int*>(idat.column(i).begin(), ocl.bi(), nrows, false);
+	// Write in the data
+	List tdat, ddat, idat;
+
+	NumericVector dvec;
+	IntegerVector ivec;
+
+	std::string dtypes[2] = {"global", "local"};
+
+	for (std::string dtype : dtypes) {
+
+		tdat = dat[dtype];
+		ddat = tdat["double"];
+		idat = tdat["int"];
+
+		for (int i = 0; i < ddat.length(); i++) {
+			// Get the List item into vectors
+			dvec = ddat.at(i);
+			ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, dvec.length(), false);
+			ocl.write_buffer<cl_double*>(dvec.begin(), ocl.bi(), dvec.length(), false);
+		}
+
+		for (int i = 0; i < idat.length(); i++) {
+			// Get the List item into vectors
+			ivec = idat.at(i);
+			ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
+			ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi(), ivec.length(), false);
+		}
 	}
 
 	// Everything up to here needs to have finished

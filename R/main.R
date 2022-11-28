@@ -6,7 +6,7 @@ set_default <- function(cfg, name, value) {
   cfg
 }
 
-code_creator <- function(config, kernel_code, npar, ddat, idat) {
+code_creator <- function(config, kernel_code, npar, dat) {
   # Some names are going to be overwritten, just stop the user here. I could
   # warn them, but they shouldn't be doing this and probably don't mean to be.
   constants <- config$constants
@@ -36,14 +36,17 @@ code_creator <- function(config, kernel_code, npar, ddat, idat) {
     kernel_code,
     # Make the kernel code
     make_mcmc_kern(
-      ncol(ddat),
-      ncol(idat),
+      dat,
       config$fn
     )
   )
   code <- paste(code, collapse = "\n\n")
-  code
 
+  fconn <- file("/tmp/full.c", open = "w")
+  writeLines(text = code, con = fconn, sep = "")
+  close(fconn)
+
+  code
 }
 
 #' @title Run MCMC sampler on gpu
@@ -51,15 +54,13 @@ code_creator <- function(config, kernel_code, npar, ddat, idat) {
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param jump        The jump standard deviations
-#' @param ddat        Double precision data
-#' @param idat        Integer data
+#' @param dat        Double precision data
 #' @export gpu_mcmc
 gpu_mcmc <- function(
   kernel_code,
   config,
   init,
-  ddat,
-  idat
+  dat
 ) {
 
   # Some terms are required in the config
@@ -81,7 +82,7 @@ gpu_mcmc <- function(
   # Some terms are forbidden in the config
   required_cfg <- c("nrows", "npar")
   if (any(names(config) %in% required_cfg)) {
-    msg <- paste0("Some required config items are forbidden:\n")
+    msg <- paste0("Some config items are forbidden:\n")
     msg <- paste0(
       msg,
       paste(
@@ -94,15 +95,6 @@ gpu_mcmc <- function(
 
   # Some names for the function are impermissible
   if (config$fn == "mcmc") stop("You can't name your function mcmc")
-  # The data needs to be a matrix
-  if (! is.matrix(ddat)) stop("ddat must be a numeric matrix")
-  if (! is.matrix(idat)) stop("idat must be a matrix")
-  # Coerce idat to be an integer matrix
-  idat <- apply(idat, 2, as.integer)
-  # Need to have the same number of rows
-  if (nrow(idat) != nrow(ddat)) {
-    stop("idat and ddat need to have the same number of rows")
-  }
 
   # The initial paramters need to be a numeric vector
   if (! is.vector(init, mode = "numeric")) {
@@ -117,7 +109,6 @@ gpu_mcmc <- function(
   npar         <- length(init)
 
   # Some things need to be overwritten
-  config$nrows <- nrow(ddat)
   config$npar  <- npar
   # Some things are optional
   config <- set_default(config, "show_sd", 0)
@@ -127,27 +118,26 @@ gpu_mcmc <- function(
     config0$mcmc_runs <- config$pre_mcmc
     config0$draws     <- config$pre_draws
 
-    code <- code_creator(config0, kernel_code, npar, ddat, idat)
+    code <- code_creator(config0, kernel_code, npar, dat)
 
     samples0 <- par_barker(
       kernel_code = code,
       config = config0,
       init = init,
       jump = rep(config0$pre_jump, npar),
-      ddat = ddat,
-      idat = idat
+      dat = dat
     )
     init <- samples0[nrow(samples0), 2:(npar + 1)]
   }
 
-  code <- code_creator(config, kernel_code, npar, ddat, idat)
+  code <- code_creator(config, kernel_code, npar, dat)
+
   out <- par_temp(
     kernel_code = code,
     config = config,
     init = init,
     jump = rep(config$jump, npar),
-    ddat = ddat,
-    idat = idat
+    dat = dat
   )
 
   samples <- as.data.frame(out[[3]])

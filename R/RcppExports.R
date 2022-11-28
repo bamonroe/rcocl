@@ -17,9 +17,8 @@ par_barker <- function(kernel_code, config, init, jump, ddat, idat) {
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param jump        The jump standard deviations
-#' @param ddat        Double precision data
-#' @param idat        Integer data
-par_temp <- function(kernel_code, config, init, jump, ddat, idat) {
-    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, config, init, jump, ddat, idat)
+#' @param dat        Double precision data
+par_temp <- function(kernel_code, config, init, jump, dat) {
+    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
 }
 

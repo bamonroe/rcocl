@@ -4,7 +4,7 @@
 \alias{par_temp}
 \title{Parallel Tempering MCMC}
 \usage{
-par_temp(kernel_code, config, init, jump, ddat, idat)
+par_temp(kernel_code, config, init, jump, dat)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
@@ -15,9 +15,7 @@ par_temp(kernel_code, config, init, jump, ddat, idat)
 
 \item{jump}{The jump standard deviations}
 
-\item{ddat}{Double precision data}
-
-\item{idat}{Integer data}
+\item{dat}{Double precision data}
 }
 \description{
 Parallel Tempering MCMC

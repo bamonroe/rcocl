@@ -27,8 +27,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // par_temp
-List par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, NumericMatrix ddat, IntegerMatrix idat);
-RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP ddatSEXP, SEXP idatSEXP) {
+List par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
+RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -36,16 +36,15 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< List >::type config(configSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
-    Rcpp::traits::input_parameter< NumericMatrix >::type ddat(ddatSEXP);
-    Rcpp::traits::input_parameter< IntegerMatrix >::type idat(idatSEXP);
-    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, config, init, jump, ddat, idat));
+    Rcpp::traits::input_parameter< List >::type dat(datSEXP);
+    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, config, init, jump, dat));
     return rcpp_result_gen;
 END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
     {"_rcocl_par_barker", (DL_FUNC) &_rcocl_par_barker, 6},
-    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 6},
+    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 5},
     {NULL, NULL, 0}
 };
 
