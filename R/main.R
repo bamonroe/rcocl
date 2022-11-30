@@ -6,7 +6,7 @@ set_default <- function(cfg, name, value) {
   cfg
 }
 
-code_creator <- function(config, kernel_code, npar, dat) {
+code_creator <- function(config, kernel_code, npar, dat, max_code = FALSE) {
   # Some names are going to be overwritten, just stop the user here. I could
   # warn them, but they shouldn't be doing this and probably don't mean to be.
   constants <- config$constants
@@ -37,12 +37,15 @@ code_creator <- function(config, kernel_code, npar, dat) {
     # Make the kernel code
     make_mcmc_kern(
       dat,
-      config$fn
+      config$fn,
+      max_code
     )
   )
   code <- paste(code, collapse = "\n\n")
 
-  fconn <- file("/tmp/full.c", open = "w")
+  fname <- ifelse(max_code, "/tmp/maxfull.c", "/tmp/full.c")
+
+  fconn <- file(fname, open = "w")
   writeLines(text = code, con = fconn, sep = "")
   close(fconn)
 
@@ -118,19 +121,20 @@ gpu_mcmc <- function(
     config0$mcmc_runs <- config$pre_mcmc
     config0$draws     <- config$pre_draws
 
-    code <- code_creator(config0, kernel_code, npar, dat)
+    code <- code_creator(config0, kernel_code, npar, dat, max_code = TRUE)
 
-    samples0 <- par_barker(
+    samples0 <- max_post(
       kernel_code = code,
       config = config0,
       init = init,
       jump = rep(config0$pre_jump, npar),
       dat = dat
     )
+    samples0 <- samples0[[1]]
     init <- samples0[nrow(samples0), 2:(npar + 1)]
   }
 
-  code <- code_creator(config, kernel_code, npar, dat)
+  code <- code_creator(config, kernel_code, npar, dat, max_code = FALSE)
 
   out <- par_temp(
     kernel_code = code,

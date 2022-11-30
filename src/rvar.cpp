@@ -13,14 +13,14 @@ void rvar::mult(nvec &adj_bounds)
 
 };
 
-void rvar::update(Ovec<double> &par, NumericVector &jump, int iter, bconf &cfg)
+void rvar::update(Ovec<float> &par, NumericVector &jump, int iter, bconf &cfg)
 {
 
-	double *pi = par.geti(0);
+	float *pi = par.geti(0);
 
-	double n = (double)iter + 1;
+	float n = (float)iter + 1;
 
-	double std_dev;
+	float std_dev;
 
 	if (n == 1) {
 		for (int i = 0; i < npar; i++)
@@ -61,7 +61,7 @@ void rvar::update(Ovec<double> &par, NumericVector &jump, int iter, bconf &cfg)
 
 };
 
-void rvar::unz(double in_nz)
+void rvar::unz(float in_nz)
 {
 	nz.at(nz_count % nz_num) = in_nz;
 
@@ -80,14 +80,14 @@ void rvar::unz(double in_nz)
 
 rvar::rvar(bconf cfg)
 {
-	m1 = std::vector<double>(cfg.NPARS);
-	m2 = std::vector<double>(cfg.NPARS);
+	m1 = std::vector<float>(cfg.NPARS);
+	m2 = std::vector<float>(cfg.NPARS);
 	npar = cfg.NPARS;
 	m = 1;
 	nz_num = 1;
 	burn_sd = 10;
 
-	nz = std::vector<double>(nz_num);
+	nz = std::vector<float>(nz_num);
 	nz_count = 0;
 	nz_avg = 0;
 

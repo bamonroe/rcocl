@@ -53,21 +53,21 @@ List par_temp
 	rvar run_avg(cfg);
 
 	// Add the prior column
-	ocl.make_buffer<cl_double>(CL_MEM_WRITE_ONLY, 1, true);
+	ocl.make_buffer<cl_float>(CL_MEM_WRITE_ONLY, 1, true);
 	// Add the likelihood column
-	ocl.make_buffer<cl_double>(CL_MEM_WRITE_ONLY, 1, true);
+	ocl.make_buffer<cl_float>(CL_MEM_WRITE_ONLY, 1, true);
 	// Add column for parameters
-	ocl.make_buffer<cl_double>(CL_MEM_READ_WRITE, cfg.NPARS, true);
+	ocl.make_buffer<cl_float>(CL_MEM_READ_WRITE, cfg.NPARS, true);
 	// Add the beta parameters for tempering
-	ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, 1, true);
+	ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, 1, true);
 	// Add column to hold the state for RNG
 	ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
 
 	// Add column for the standard deviation of the proposal distributions
 	// and write it to devices right away
-	ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, cfg.NPARS, false);
-	ocl.write_buffer<cl_double*>(jump.begin(), ocl.bi(), cfg.NPARS, false);
-
+	ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, cfg.NPARS, false);
+	std::vector<cl_float> jvec = as<std::vector<cl_float>>(jump);
+	ocl.write_buffer<cl_float*>(jvec.data(), ocl.bi(), cfg.NPARS, false);
 
 	// Write in the data
 	List tdat, ddat, idat;
@@ -77,6 +77,8 @@ List par_temp
 
 	std::string dtypes[2] = {"global", "local"};
 
+	std::vector<std::vector<cl_float>> fvecs;
+
 	for (std::string dtype : dtypes) {
 
 		tdat = dat[dtype];
@@ -85,9 +87,12 @@ List par_temp
 
 		for (int i = 0; i < ddat.length(); i++) {
 			// Get the List item into vectors
-			dvec = ddat.at(i);
-			ocl.make_buffer<cl_double>(CL_MEM_READ_ONLY, dvec.length(), false);
-			ocl.write_buffer<cl_double*>(dvec.begin(), ocl.bi(), dvec.length(), false);
+			dvec = ddat[i];
+			std::vector<cl_float> sdvec (dvec.begin(), dvec.end());
+
+			ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, sdvec.size(), false);
+			ocl.write_buffer<cl_float*>(sdvec.data(), ocl.bi(), dvec.length(), false);
+			ocl.finish();
 		}
 
 		for (int i = 0; i < idat.length(); i++) {
@@ -102,16 +107,16 @@ List par_temp
 	ocl.finish();
 
 	// Set the array that will hold the prior
-	Ovec<cl_double> prior(&ocl, 1);
+	Ovec<cl_float> prior(&ocl, 1);
 	// Set the array that will hold the likelihoods
-	Ovec<cl_double> ll(&ocl, 1);
+	Ovec<cl_float> ll(&ocl, 1);
 	// The arrary for the parameters
-	Ovec<cl_double> par(&ocl, cfg.NPARS); // Initial
+	Ovec<cl_float> par(&ocl, cfg.NPARS); // Initial
 	// The arrays for the tempering parameters
-	Ovec<cl_double> beta(&ocl, 1);
-	std::vector<cl_double> beta_vec(cfg.POINTS);
+	Ovec<cl_float> beta(&ocl, 1);
+	std::vector<cl_float> beta_vec(cfg.POINTS);
 	// Also implement a vector to catch the rejection rate per beta
-	std::vector<cl_double> beta_rrate(cfg.POINTS);
+	std::vector<cl_float> beta_rrate(cfg.POINTS);
 	std::fill(beta_rrate.begin(), beta_rrate.end(), 0.0);
 	// The arrays for the RNG states
 	Ovec<cl_uint> rng(&ocl, 1);
@@ -122,12 +127,12 @@ List par_temp
 	};
 
 	// Initialize the parameter vector
-	cl_double *par_init, *like_init, *prior_init, *beta_init;
+	cl_float *par_init, *like_init, *prior_init, *beta_init;
 	int     *mb, *bm;
 	cl_uint *rng_init;
 
 	int counter = 0;
-	double denom = (double)(cfg.POINTS - 1);
+	cl_float denom = (cl_float)(cfg.POINTS - 1);
 	// loop through all devices to initialize per-device
 	for (int d = 0; d < ocl.ndev; d++)
 	{
@@ -153,10 +158,10 @@ List par_temp
 				par_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = sqrt(std::numeric_limits<double>::lowest());
-			*prior_init = sqrt(std::numeric_limits<double>::lowest());
+			*like_init  = (std::numeric_limits<cl_float>::lowest());
+			*prior_init = (std::numeric_limits<cl_float>::lowest());
 			// Set the Beta parameters to a mesh grid
-			*beta_init = (double) counter / denom;
+			*beta_init = (cl_float) counter / denom;
 			beta_vec.at(counter) = *beta_init;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
@@ -175,11 +180,11 @@ List par_temp
 	}
 
 	// Write the prior buffer
-	ocl.write_buffer<Ovec<cl_double>&>(prior, 0, 1, true);
+	ocl.write_buffer<Ovec<cl_float>&>(prior, 0, 1, true);
 	// Write the likelihood buffer
-	ocl.write_buffer<Ovec<cl_double>&>(ll, 1, 1, true);
+	ocl.write_buffer<Ovec<cl_float>&>(ll, 1, 1, true);
 	// Write the parameter buffer
-	ocl.write_buffer<Ovec<cl_double>&>(par, 2, cfg.NPARS, true);
+	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
 	// Write the RNG states
 	ocl.write_buffer<Ovec<cl_uint>&>(rng, 4, 1, true);
 
@@ -196,13 +201,13 @@ List par_temp
 	for (int iter = 0; iter < draws; iter++)
 	{
 		// Set the Beta buffer
-		ocl.write_buffer<Ovec<cl_double>&>(beta, 3, 1, true);
+		ocl.write_buffer<Ovec<cl_float>&>(beta, 3, 1, true);
 		// Run the kernel on all devices
 		ocl.run_kernel("mcmc");
 		// Read result from GPU to here
-		ocl.read_buffer<Ovec<cl_double>&>(prior, 0, 1, true);
-		ocl.read_buffer<Ovec<cl_double>&>(ll,    1, 1, true);
-		ocl.read_buffer<Ovec<cl_double>&>(par,   2, cfg.NPARS, true);
+		ocl.read_buffer<Ovec<cl_float>&>(prior, 0, 1, true);
+		ocl.read_buffer<Ovec<cl_float>&>(ll,    1, 1, true);
+		ocl.read_buffer<Ovec<cl_float>&>(par,   2, cfg.NPARS, true);
 		// Kernel needs to have finished
 		ocl.finish();
 

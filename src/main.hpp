@@ -3,6 +3,7 @@
 using namespace Rcpp;
 
 #define maindef
+#define rtype cl_float
 
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
@@ -20,7 +21,7 @@ struct bconf
 
 struct ravg
 {
-	double ratio;
+	cl_float ratio;
 	int n;
 	int N;
 };
@@ -199,22 +200,22 @@ class Ovec {
 };
 
 class rvar {
-	std::vector<double> m1;
-	std::vector<double> m2;
+	std::vector<cl_float> m1;
+	std::vector<cl_float> m2;
 	int npar;
-	std::vector<double> nz;
-	double lstd;
+	std::vector<cl_float> nz;
+	cl_float lstd;
 	int burn_sd;
 
 	public:
 	int    nz_count;
-	double nz_avg;
+	cl_float nz_avg;
 	int    nz_num;
-	double m;
+	cl_float m;
 	rvar(bconf cfg);
 	void mult(nvec &adj_bounds);
-	void update(Ovec<double> &par, NumericVector &jump, int iter, bconf &cfg);
-	void unz(double in_nz);
+	void update(Ovec<cl_float> &par, NumericVector &jump, int iter, bconf &cfg);
+	void unz(cl_float in_nz);
 };
 
 struct mbvec {
@@ -223,12 +224,12 @@ struct mbvec {
 };
 
 void pt_calc(
-	Ovec<double> &ll,
-	Ovec<double> &prior,
-	Ovec<double> &par,
-	Ovec<double> &beta,
-	std::vector<double> &beta_vec,
-	std::vector<double> &beta_rrate,
+	Ovec<cl_float> &ll,
+	Ovec<cl_float> &prior,
+	Ovec<cl_float> &par,
+	Ovec<cl_float> &beta,
+	std::vector<cl_float> &beta_vec,
+	std::vector<cl_float> &beta_rrate,
 	NumericMatrix &beta_samples,
 	NumericMatrix &beta_r_samples,
 	bconf &cfg,

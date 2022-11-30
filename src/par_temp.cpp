@@ -10,12 +10,12 @@
 using namespace Rcpp;
 
 void pt_calc(
-	Ovec<double> &ll,
-	Ovec<double> &prior,
-	Ovec<double> &par,
-	Ovec<double> &beta,
-	std::vector<double> &beta_vec,
-	std::vector<double> &beta_rrate,
+	Ovec<float> &ll,
+	Ovec<float> &prior,
+	Ovec<float> &par,
+	Ovec<float> &beta,
+	std::vector<float> &beta_vec,
+	std::vector<float> &beta_rrate,
 	NumericMatrix &beta_samples,
 	NumericMatrix &beta_r_samples,
 	bconf &cfg,
@@ -28,11 +28,11 @@ void pt_calc(
 	// Store the result of the chain associated with beta == 1 as the sample
 	const int i = mbv.bm.at(cfg.POINTS - 1);
 	// Prior
-	double p0 = prior.at(i);
+	float p0 = prior.at(i);
 	// Likelihood
-	double l0 = ll.at(i);
+	float l0 = ll.at(i);
 	// Parameter
-	double *x0 = par.geti(i);
+	float *x0 = par.geti(i);
 	// Store the posterior - without the tempering
 	samples.at(iter, 0) = p0 + l0;
 	for (int i = 0; i < cfg.NPARS; i++)
@@ -52,28 +52,28 @@ void pt_calc(
 	for (int i = ival; i < (cfg.POINTS  - 1); i += 2)
 	{
 		// Tempering parameter 'i'
-		double b0 = beta_vec.at(i);
-		double b1 = beta_vec.at(i + 1);
+		float b0 = beta_vec.at(i);
+		float b1 = beta_vec.at(i + 1);
 
 		// What machine is running the beta referring to 'i'
 		int m0 = mbv.bm.at(i);
 		int m1 = mbv.bm.at(i + 1);
 
 		// Likelihood
-		double l0 = -ll.at(m0);
-		double l1 = -ll.at(m1);
+		float l0 = -ll.at(m0);
+		float l1 = -ll.at(m1);
 
 		// Just adding these for clarity
-		double a0 = b1 - b0;
-		double a1 = l1 - l0;
+		float a0 = b1 - b0;
+		float a1 = l1 - l0;
 
-		double alpha = a0 * a1;
+		float alpha = a0 * a1;
 		alpha = std::exp(alpha);
-		alpha = std::min(1.0, alpha);
+		alpha = std::min((float)1.0, alpha);
 
 		// Resolve just needed to be independently done, there's no order
 		// dependency here
-		double resolve = rvec.at(i);
+		float resolve = rvec.at(i);
 		// Check if we swap
 		if (alpha > resolve)
 		{
@@ -97,7 +97,7 @@ void pt_calc(
 	if (iter % cfg.BROUNDS == 0 && iter > 0)
 	{
 
-		double frate = 0;
+		float frate = 0;
 		Rcout << "rrates" << std::endl;
 		for (int i = 1; i < cfg.POINTS; i++)
 		{
@@ -106,7 +106,7 @@ void pt_calc(
 			beta_rrate.at(i) += beta_rrate.at(i - 1);
 		}
 		Rcout << std::endl;
-		double blambda = 2 * beta_rrate.at(cfg.POINTS - 1) / cfg.BROUNDS / (cfg.POINTS - 1);
+		float blambda = 2 * beta_rrate.at(cfg.POINTS - 1) / cfg.BROUNDS / (cfg.POINTS - 1);
 
 		Rcout << "Final:\t" << frate << std::endl;
 
@@ -115,9 +115,9 @@ void pt_calc(
 		if (beta_rrate.at(cfg.POINTS - 1) != 0)
 		{
 
-			double lambda = beta_rrate.at(cfg.POINTS - 1) / (cfg.POINTS - 1);
+			float lambda = beta_rrate.at(cfg.POINTS - 1) / (cfg.POINTS - 1);
 
-			double x0, x1, y0, y1, ys, xs;
+			float x0, x1, y0, y1, ys, xs;
 			x0 = 0.0;
 			y0 = 0.0;
 			ys = 0;
@@ -125,7 +125,6 @@ void pt_calc(
 			int j = 0;
 			y1 = beta_rrate.at(1);
 			x1 = beta_vec.at(1);
-
 
 			for (int i = 1; i < (cfg.POINTS - 1); i++)
 			{
