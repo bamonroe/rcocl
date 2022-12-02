@@ -99,6 +99,10 @@ gpu_mcmc <- function(
   # Some names for the function are impermissible
   if (config$fn == "mcmc") stop("You can't name your function mcmc")
 
+  if (! config$use_barker %in% c(0, 1)) {
+    stop("The 'use_barker' config must be set to either 0 or 1")
+  }
+
   # The initial paramters need to be a numeric vector
   if (! is.vector(init, mode = "numeric")) {
     stop("init needs to be a numeric vector")
@@ -128,7 +132,8 @@ gpu_mcmc <- function(
       config = config0,
       init = init,
       jump = rep(config0$pre_jump, npar),
-      dat = dat
+      dat = dat,
+      use_barker = config$use_barker
     )
     samples0 <- samples0[[1]]
     init <- samples0[nrow(samples0), 2:(npar + 1)]

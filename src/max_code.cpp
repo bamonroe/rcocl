@@ -16,10 +16,12 @@ void max_calc(
 	Ovec<cl_float> &ll,
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
+	std::vector<cl_float> &jump,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	OclHandler &ocl
+	OclHandler &ocl,
+	cl_float &prevmax
 )
 {
 	// Store the pars associated with the maximum
@@ -30,7 +32,6 @@ void max_calc(
 	cl_float mprior = std::numeric_limits<cl_float>::lowest();
 
 	cl_float *ml, *mp, *wp, post;
-
 	// Loop through all devices and work items
 	int v = 0;
 	for (int dev = 0; dev < ocl.ndev; dev++) {
@@ -54,6 +55,20 @@ void max_calc(
 			v++;
 		}
 	}
+
+	// Adjust the jump size depending on advancement
+	post = mlike + mprior;
+	if (post > prevmax) {
+		for (int i = 0; i < jump.size(); i++) {
+			jump[i] = jump[i] * 1.0;
+		}
+		prevmax = post;
+	} else {
+		for (int i = 0; i < jump.size(); i++) {
+			jump[i] = jump[i] * 1.0;
+		}
+	}
+	ocl.write_buffer<cl_float*>(jump.data(), 4, cfg.NPARS, false);
 
 	for (int dev = 0; dev < ocl.ndev; dev++) {
 		ml = ll.getv(dev);
@@ -87,12 +102,133 @@ void max_calc(
 	}
 };
 
+void barker_calc(
+	Ovec<cl_float> &ll,
+	Ovec<cl_float> &prior,
+	Ovec<cl_float> &par,
+	bconf &cfg,
+	NumericMatrix &samples,
+	int iter,
+	OclHandler &ocl
+){
+
+	cl_float *ll_p, *prior_p, *prob_i;
+	// Sum the denominator
+	cl_float denom   = 0.0;
+	cl_float val;
+	cl_float max_val = ll.at(0) + prior.at(0);
+
+
+	// We actually want to find the maximum value first
+	for (int d = 0; d < ocl.ndev ; d++) {
+		ll_p    = ll.getv(d);
+		prior_p = prior.getv(d);
+		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			val =  *ll_p + *prior_p;
+			if (val > max_val) {
+				max_val = val;
+			}
+			ll_p++;
+			prior_p++;
+		}
+	}
+
+
+	// Vector to hold the probabilities
+	std::vector<cl_float> prob(cfg.POINTS);
+
+	// Then we can calculate the denominator
+	int i = 0;
+	for (int d = 0; d < ocl.ndev ; d++) {
+		ll_p    = ll.getv(d);
+		prior_p = prior.getv(d);
+
+		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			val =  *ll_p + *prior_p - max_val;
+			val = exp(val);
+			prob[i] = val;
+			denom += val;
+			ll_p++;
+			prior_p++;
+			i++;
+		}
+	}
+
+	// Finally calculate the cumulative probabilities
+	cl_float res = Rf_runif(0, 1);
+	prob.at(0) = prob.at(0) / denom;
+
+	// Chosen has the chosen point. 
+	int chosen = 0;
+	if (res < prob.at(0)) {
+		chosen = 0;
+	} else {
+		for (int i = 1; i < cfg.POINTS; i++) {
+			prob.at(i) =  prob.at(i) / denom;
+			prob.at(i) += prob.at(i - 1);
+			// Rcout << "prob.at(" << i << ") = " << prob.at(i) << std::endl;
+			if (
+				((res > prob.at(i - 1)) && (res < prob.at(i))) ||
+				i == (cfg.POINTS - 1)
+			) {
+				chosen = i;
+				break;
+			}
+		}
+	}
+
+	/*
+	Rcout << "points: " << cfg.POINTS << std::endl;
+	Rcout << "chosen: " << chosen << std::endl;
+	Rcout << "p at p: " << prob.at(cfg.POINTS - 1) << std::endl;
+	*/
+
+	// Collect the sample
+	samples.at(iter, 0) = ll.at(chosen) + prior.at(chosen);
+
+	cl_float *pi = par.geti(chosen);
+	std::vector<cl_float> cpars(cfg.NPARS);
+
+	for (int i = 0; i < cfg.NPARS; i++) {
+		cpars[i] = *pi;
+		samples.at(iter, i + 1) = *pi;
+		pi++;
+	}
+
+	// Assign the chosen pars to the full sample
+	cl_float *par_i;
+	for (int d = 0; d < ocl.ndev ; d++) {
+		par_i   = par.getv(d);
+		ll_p    = ll.getv(d);
+		prior_p = prior.getv(d);
+		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			*ll_p    = ll.at(chosen);
+			*prior_p = prior.at(chosen);
+			for (int p = 0; p < cfg.NPARS; p++) {
+				*par_i = cpars[p];
+				par_i++;
+			}
+			ll_p++;
+			prior_p++;
+		}
+	}
+
+	// Write the prior buffer
+	ocl.write_buffer<Ovec<cl_float>&>(prior, 0, 1, true);
+	// Write the likelihood buffer
+	ocl.write_buffer<Ovec<cl_float>&>(ll, 1, 1, true);
+	// Write the parameter buffer
+	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
+
+}
+
 //' @title Random Walk Maximize Posterior
 //' @param kernel_code The code for the kernel
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
 //' @param jump        The jump standard deviations
-//' @param dat        Double precision data
+//' @param dat         cl_float precision data
+//' @param use_barker  use barker maximization
 // [[Rcpp::export]]
 List max_post
 (
@@ -100,7 +236,8 @@ List max_post
 	List config,
 	NumericVector init,
 	NumericVector jump,
-	List          dat
+	List          dat,
+	int           use_barker
 )
 {
 	// Number of parameters
@@ -214,8 +351,8 @@ List max_post
 				par_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = (std::numeric_limits<cl_float>::lowest());
-			*prior_init = (std::numeric_limits<cl_float>::lowest());
+			*like_init  = std::numeric_limits<cl_float>::lowest();
+			*prior_init = std::numeric_limits<cl_float>::lowest();
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
 			// Increment pointers
@@ -240,6 +377,8 @@ List max_post
 
 	Rcout << "@@main: Staring iterations" << std::endl;
 
+	cl_float prevmax = std::numeric_limits<cl_float>::lowest();
+
 	// And loop through the iterations
 	for (int iter = 0; iter < draws; iter++)
 	{
@@ -253,12 +392,17 @@ List max_post
 		ocl.finish();
 
 		// Calculate the next point
-		max_calc(ll, prior, par, cfg, samples, iter, ocl);
+		if (use_barker == 1) {
+			barker_calc(ll, prior, par, cfg, samples, iter, ocl);
+			Rcout << "@@barker: iter " << iter;
+		} else {
+			max_calc(ll, prior, par, jvec, cfg, samples, iter, ocl, prevmax);
+			Rcout << "@@max: iter " << iter;
+		}
 
-		Rcout << "@@main: iter " << iter
-		<< " \tpost: " << samples.at(iter, 0)
+		Rcout << " \tpost: " << samples.at(iter, 0)
 		<< " \tpar["   << show_sd << "]: " << samples.at(iter, show_sd + 1)
-		<< " \tsd["    << show_sd << "]: " << jump.at(show_sd)
+		<< " \tsd["    << show_sd << "]: " << jvec.at(show_sd)
 		<< std::endl;
 	}
 

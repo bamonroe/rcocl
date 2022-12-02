@@ -196,7 +196,6 @@ List par_temp
 	NumericMatrix beta_r_samples(draws, cfg.POINTS);
 
 	Rcout << "@@main: Staring iterations" << std::endl;
-
 	// And loop through the iterations
 	for (int iter = 0; iter < draws; iter++)
 	{

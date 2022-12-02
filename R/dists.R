@@ -1,0 +1,110 @@
+dists <- "
+#define PI 3.14159265358979
+#define SQ2PI 2.506628274631
+#define SQ2 1.4142135623731
+#define ERF_A 0.147
+#define PI_A 4.330746751
+
+typedef float rtype;
+
+// I'm keeping this as a separate type for clarity
+typedef struct state {
+	uint x;
+} state;
+
+typedef struct pp {
+	rtype prior;
+	rtype post;
+} pp;
+
+// From Xorshift RNGs
+// George Marsaglia
+rtype runif(state* s) {
+	uint x = s->x;
+	// Note these are all prime
+	x ^= x << 13;
+	x ^= x >> 17;
+	x ^= x << 5;
+	// The runif function self-updates the state
+	s->x = x;
+	// x is a uint, we want a double, so divide by the maximum uint
+	return((rtype) x / UINT_MAX);
+};
+
+rtype dnorm(rtype x, rtype m, rtype s)
+{
+	return exp(-.5 * pow((rtype)(x - m)/s, (rtype)2.0)) / (s * SQ2PI);
+};
+
+rtype pnorm(rtype x, rtype m, rtype s)
+{
+	return .5 * (1 + erf((x - m) / (s * SQ2)));
+};
+
+// This is just an approximation of the inverse erf
+// https://en.wikipedia.org/wiki/Error_function#Inverse_functions
+rtype ierf(rtype z)
+{
+	rtype t1 = log(1 - pow((rtype)z, (rtype)2.0));
+	rtype t2 = PI_A + (t1 / 2.0);
+	return sign(z) * sqrt(
+		sqrt(pow((rtype)t2, (rtype)2.0) - (t1 / ERF_A)) - t2
+	);
+};
+
+rtype qnorm(rtype x, rtype m, rtype s)
+{
+	return m + s * SQ2 * ierf(2.0 * x - 1.0);
+};
+
+rtype rnorm(state* s, rtype mean, rtype sd)
+{
+	rtype ru = runif(s);
+	return qnorm(ru, mean, sd);
+};
+
+rtype lbeta(rtype a, rtype b)
+{
+	return lgamma(a) + lgamma(b) - lgamma(a + b);
+};
+
+rtype ldbeta(rtype x, rtype a, rtype b)
+{
+	rtype den = log(powr((rtype)x, (rtype) (a - 1.0))) + log(powr((rtype)(1.0 - x), (rtype)(b - 1.0))) - lbeta(a, b);
+	return(den);
+};
+
+void norm_to_lnnorm(rtype m, rtype s, rtype* out)
+{
+	rtype m2 = pown(m, 2);
+	rtype s2 = pown(s, 2);
+
+	out[0] = log(m2 / sqrt(m2 + s2));
+	out[1] = sqrt(log(1 + (s2 / m2)));
+}
+
+// This is defined in terms of the mean and standard deviation of the log-normal distribution
+rtype dlnorm(rtype x, rtype m, rtype s)
+{
+
+	rtype p[2];
+	norm_to_lnnorm(m, s, p);
+
+	rtype o = (1 / (x * p[1] * SQ2PI));
+	rtype n = log(x) - p[0];
+	n = -n * n;
+	n = exp(n / (2 * p[1] * p[1]));
+
+	o = o * n;
+
+	return o;
+};
+
+// Inverse-Gamma density function
+rtype digamma(rtype x, rtype a, rtype b) {
+	int sign;
+	rtype v = lgamma_r(a, &sign);
+	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
+	return(exp(out));
+}
+"

@@ -4,7 +4,7 @@
 \alias{max_post}
 \title{Random Walk Maximize Posterior}
 \usage{
-max_post(kernel_code, config, init, jump, dat)
+max_post(kernel_code, config, init, jump, dat, use_barker)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
@@ -15,7 +15,9 @@ max_post(kernel_code, config, init, jump, dat)
 
 \item{jump}{The jump standard deviations}
 
-\item{dat}{Double precision data}
+\item{dat}{cl_float precision data}
+
+\item{use_barker}{use barker maximization}
 }
 \description{
 Random Walk Maximize Posterior

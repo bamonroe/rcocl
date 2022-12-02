@@ -19,11 +19,24 @@ void kernel mcmc (
   global rtype* jump,
   // user args
 "
+function_sig <- "
+    // The user-defined function
+    @@function_name@@ (
+      // first two args are mandatory
+      proposed,
+      ppars,
+      // user args
+"
 
 max_additional_arg <- "
   // Keep track of the beta value used in local exporation
   rtype bval = 1.0;
-"
+  // Draw proposals from a random normal distribution
+  if (gid > 0) {
+    for (int i = 0; i < NPAR; i++) {
+      ppars[i] = rnorm(&s, pars[i], jump[i]);
+    }"
+
 beta_additional_arg <- "
   // Keep track of the beta value used in local exporation
   rtype bval = beta[gid];
@@ -48,7 +61,6 @@ mcmc_code  <- "
       }
     }
 "
-
 max_code  <- "
     // Here we only care about improving
     if (isfinite(final_proposed)) {
@@ -61,118 +73,6 @@ max_code  <- "
       }
     }
 "
-
-dists <- "
-#define PI 3.14159265358979
-#define SQ2PI 2.506628274631
-#define SQ2 1.4142135623731
-#define ERF_A 0.147
-#define PI_A 4.330746751
-
-typedef float rtype;
-
-// I'm keeping this as a separate type for clarity
-typedef struct state {
-	uint x;
-} state;
-
-typedef struct pp {
-	rtype prior;
-	rtype post;
-} pp;
-
-// From Xorshift RNGs
-// George Marsaglia
-rtype runif(state* s) {
-	uint x = s->x;
-	// Note these are all prime
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
-	// The runif function self-updates the state
-	s->x = x;
-	// x is a uint, we want a double, so divide by the maximum uint
-	return((rtype) x / UINT_MAX);
-};
-
-rtype dnorm(rtype x, rtype m, rtype s)
-{
-	return exp(-.5 * pow((rtype)(x - m)/s, (rtype)2.0)) / (s * SQ2PI);
-};
-
-rtype pnorm(rtype x, rtype m, rtype s)
-{
-	return .5 * (1 + erf((x - m) / (s * SQ2)));
-};
-
-// This is just an approximation of the inverse erf
-// https://en.wikipedia.org/wiki/Error_function#Inverse_functions
-rtype ierf(rtype z)
-{
-	rtype t1 = log(1 - pow((rtype)z, (rtype)2.0));
-	rtype t2 = PI_A + (t1 / 2.0);
-	return sign(z) * sqrt(
-		sqrt(pow((rtype)t2, (rtype)2.0) - (t1 / ERF_A)) - t2
-	);
-};
-
-rtype qnorm(rtype x, rtype m, rtype s)
-{
-	return m + s * SQ2 * ierf(2.0 * x - 1.0);
-};
-
-rtype rnorm(state* s, rtype mean, rtype sd)
-{
-	rtype ru = runif(s);
-	return qnorm(ru, mean, sd);
-};
-
-rtype lbeta(rtype a, rtype b)
-{
-	return lgamma(a) + lgamma(b) - lgamma(a + b);
-};
-
-rtype ldbeta(rtype x, rtype a, rtype b)
-{
-	rtype den = log(powr((rtype)x, (rtype) (a - 1.0))) + log(powr((rtype)(1.0 - x), (rtype)(b - 1.0))) - lbeta(a, b);
-	return(den);
-};
-
-void norm_to_lnnorm(rtype m, rtype s, rtype* out)
-{
-	rtype m2 = pown(m, 2);
-	rtype s2 = pown(s, 2);
-
-	out[0] = log(m2 / sqrt(m2 + s2));
-	out[1] = sqrt(log(1 + (s2 / m2)));
-}
-
-// This is defined in terms of the mean and standard deviation of the log-normal distribution
-rtype dlnorm(rtype x, rtype m, rtype s)
-{
-
-	rtype p[2];
-	norm_to_lnnorm(m, s, p);
-
-	rtype o = (1 / (x * p[1] * SQ2PI));
-	rtype n = log(x) - p[0];
-	n = -n * n;
-	n = exp(n / (2 * p[1] * p[1]));
-
-	o = o * n;
-
-	return o;
-};
-
-// Inverse-Gamma density function
-rtype digamma(rtype x, rtype a, rtype b) {
-	int sign;
-	rtype v = lgamma_r(a, &sign);
-	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
-	return(exp(out));
-}
-"
-
 mcmc_pieces <- list(
   # First begins with mandatory stuff, and needs double columns
   # and integer columns appended
@@ -214,8 +114,6 @@ mcmc_pieces <- list(
     like_out[gid],
   };
 
-  if (gid == 0) printf(\"prior %f\\n\", prior_out[0]);
-
   // Ensure we're dealing with real numbers here
   current[0] = isnan(current[0]) ? -FLT_MAX : current[0];
   current[1] = isnan(current[1]) ? -FLT_MAX : current[1];
@@ -228,57 +126,23 @@ mcmc_pieces <- list(
   # columns appended.
 "
 
-  barrier(CLK_LOCAL_MEM_FENCE);
-
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // Draw proposals from a random normal distribution
     for (int i = 0; i < NPAR; i++) {
       ppars[i] = rnorm(&s, pars[i], jump[i]);
     }
-    // The user-defined function
-    @@function_name@@ (
-      // first two args are mandatory
-      proposed,
-      ppars,
-      // user args
-",
+  ",
   # Piece 4
   # Final piece doesn't need any work
 "
-    );
-
     final_proposed = proposed[0] + bval * proposed[1];
     final_current  = current[0]  + bval * current[1];
 ",
 
-# Piece 5, this is algorithm stuff
-"
-    // Take the difference
-    ratio   = final_proposed - final_current;
-    // Get the min BEFORE exponentiation to avoid overflow
-    ratio   = min((rtype) 0.0, ratio);
-    // Then exponentiate
-    resolve = runif(&s);
-    resolve = log(resolve);
-
-    if (isfinite(final_proposed)) {
-      if (ratio > resolve) {
-        current[0] = proposed[0];
-        current[1] = proposed[1];
-        for (int i = 0; i < NPAR; i++) {
-          pars[i] = ppars[i];
-        }
-      }
-    }
-",
-
-# Piece 6
+# Piece 5
 # back to normal
 "
   }
-
-  if (gid == 0) printf(\"prior %f\\n\", current[0]);
-  if (gid == 0) printf(\"like %f\\n\", current[1]);
 
   // reset the state
   rng_state[gid] = s.x;
@@ -363,14 +227,32 @@ global_to_local <- function(dat, type = "double") {
 make_mcmc_kern <- function(dat, fn, max_kern = FALSE) {
 
   nitems <- dat_nitems(dat)
+  ss <- paste(rep(" ", 4), collapse = "")
 
   # Make sure the signature is correct
   dinames <- get_dinames(nitems, spaces = 2, add_scope = TRUE)
 
+  fsig <- paste0(
+    gsub(pattern = "@@function_name@@",
+      replacement = fn,
+      x = function_sig),
+    get_dinames(nitems, spaces = 6, add_scope = FALSE),
+    ");\n")
+
   if (max_kern) {
-    algo_piece <- max_code
+    algo_piece <- mcmc_code
     sig_piece  <- mcmc_max_sig
-    add_piece <- max_additional_arg
+    add_piece <- paste(c(max_additional_arg, fsig), collapse = "\n")
+    add_piece <- paste(add_piece, "
+    current[0] = proposed[0];
+    current[1] = proposed[1];
+    for (int i = 0; i < NPAR; i++) {
+      pars[i] = ppars[i];
+    }\n", collapse = "\n")
+
+
+    add_piece <- paste(add_piece, "\n", "  }\n", collapse = "")
+
   } else {
     algo_piece <- mcmc_code
     sig_piece  <- mcmc_beta_sig
@@ -379,26 +261,23 @@ make_mcmc_kern <- function(dat, fn, max_kern = FALSE) {
 
   code    <- paste0(sig_piece, dinames, "\n")
   code    <- paste0(code, mcmc_pieces[[2]])
-  code    <- paste0(code, add_piece)
 
   code    <- paste0(code, "\n", global_to_local(dat, "double"))
   code    <- paste0(code, "\n", global_to_local(dat, "int"))
-
+  code    <- paste0(code, "\n", "  barrier(CLK_LOCAL_MEM_FENCE);\n")
+  code    <- paste0(code, add_piece)
 
   # Add the user function arguments
-  dinames <- get_dinames(nitems, spaces = 6, add_scope = FALSE)
+
   code <- paste0(
     code,
     "\n",
-    gsub(
-      pattern = "@@function_name@@",
-      replacement = fn,
-      x = mcmc_pieces[[3]]
-    ),
-    dinames,
+    mcmc_pieces[[3]],
+    "\n",
+    fsig,
     mcmc_pieces[[4]],
     algo_piece,
-    mcmc_pieces[[6]]
+    mcmc_pieces[[5]]
   )
 
   code

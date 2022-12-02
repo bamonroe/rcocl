@@ -16,8 +16,9 @@ par_temp <- function(kernel_code, config, init, jump, dat) {
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param jump        The jump standard deviations
-#' @param dat        Double precision data
-max_post <- function(kernel_code, config, init, jump, dat) {
-    .Call('_rcocl_max_post', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
+#' @param dat         cl_float precision data
+#' @param use_barker  use barker maximization
+max_post <- function(kernel_code, config, init, jump, dat, use_barker) {
+    .Call('_rcocl_max_post', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat, use_barker)
 }
 

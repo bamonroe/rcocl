@@ -112,7 +112,7 @@ void pt_calc(
 
 		Rcout << "E(lambda):\t" << blambda << std::endl;
 
-		if (beta_rrate.at(cfg.POINTS - 1) != 0)
+		if (beta_rrate.at(cfg.POINTS - 1) != 0 && false)
 		{
 
 			float lambda = beta_rrate.at(cfg.POINTS - 1) / (cfg.POINTS - 1);
