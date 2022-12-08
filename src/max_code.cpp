@@ -12,6 +12,7 @@
 
 using namespace Rcpp;
 
+
 void max_calc(
 	Ovec<cl_float> &ll,
 	Ovec<cl_float> &prior,
@@ -106,10 +107,12 @@ void barker_calc(
 	Ovec<cl_float> &ll,
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
+	std::vector<cl_float> &jump,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	OclHandler &ocl
+	OclHandler &ocl,
+	rvar &run_avg
 ){
 
 	cl_float *ll_p, *prior_p, *prob_i;
@@ -132,7 +135,6 @@ void barker_calc(
 			prior_p++;
 		}
 	}
-
 
 	// Vector to hold the probabilities
 	std::vector<cl_float> prob(cfg.POINTS);
@@ -213,12 +215,22 @@ void barker_calc(
 		}
 	}
 
+	run_avg.update(cpars);
+	if (iter > run_avg.burn_sd) {
+		run_avg.jwrite(jump);
+	}
+	for (int i = 0; i < cfg.NPARS; i++) {
+		//Rcout << jump[i] << std::endl;
+	}
+
 	// Write the prior buffer
 	ocl.write_buffer<Ovec<cl_float>&>(prior, 0, 1, true);
 	// Write the likelihood buffer
 	ocl.write_buffer<Ovec<cl_float>&>(ll, 1, 1, true);
 	// Write the parameter buffer
 	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
+	// Write the jump buffer
+	ocl.write_buffer<cl_float*>(jump.data(), 4, cfg.NPARS, false);
 
 }
 
@@ -259,6 +271,9 @@ List max_post
 		npar,
 		ocl.totalwi,
 		config["beta_rounds"],
+		config["burn_sd"],
+		config["blank_sd"],
+		config["jump_mult"],
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -381,7 +396,7 @@ List max_post
 
 	// And loop through the iterations
 	for (int iter = 0; iter < draws; iter++)
-	{
+{
 		// Run the kernel on all devices
 		ocl.run_kernel("mcmc");
 		// Read result from GPU to here
@@ -393,7 +408,7 @@ List max_post
 
 		// Calculate the next point
 		if (use_barker == 1) {
-			barker_calc(ll, prior, par, cfg, samples, iter, ocl);
+			barker_calc(ll, prior, par, jvec, cfg, samples, iter, ocl, run_avg);
 			Rcout << "@@barker: iter " << iter;
 		} else {
 			max_calc(ll, prior, par, jvec, cfg, samples, iter, ocl, prevmax);
@@ -404,6 +419,7 @@ List max_post
 		<< " \tpar["   << show_sd << "]: " << samples.at(iter, show_sd + 1)
 		<< " \tsd["    << show_sd << "]: " << jvec.at(show_sd)
 		<< std::endl;
+
 	}
 
 	List out = List::create(samples);

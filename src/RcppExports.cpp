@@ -10,6 +10,21 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// full_mcmc
+List full_mcmc(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
+RcppExport SEXP _rcocl_full_mcmc(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
+    Rcpp::traits::input_parameter< List >::type config(configSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
+    Rcpp::traits::input_parameter< List >::type dat(datSEXP);
+    rcpp_result_gen = Rcpp::wrap(full_mcmc(kernel_code, config, init, jump, dat));
+    return rcpp_result_gen;
+END_RCPP
+}
 // par_temp
 List par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
 RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
@@ -43,6 +58,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_rcocl_full_mcmc", (DL_FUNC) &_rcocl_full_mcmc, 5},
     {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 5},
     {"_rcocl_max_post", (DL_FUNC) &_rcocl_max_post, 6},
     {NULL, NULL, 0}

@@ -2,80 +2,56 @@
 #include "main.hpp"
 #endif
 
-void rvar::mult(nvec &adj_bounds)
-{
-		if (nz_avg < adj_bounds[0])
-		{
-			m = m * adj_bounds[2];
-		} else if (nz_avg > adj_bounds[1]) {
-			m = m * adj_bounds[3];
-		}
-
-};
-
-void rvar::update(Ovec<float> &par, NumericVector &jump, int iter, bconf &cfg)
+// Function to update the running mean and variance
+// and to update the jump vector with the standard deviaiton of the parameter
+void rvar::update(std::vector<cl_float> &par)
 {
 
-	float *pi = par.geti(0);
+	this->upcount += 1;
+	// Pointer for the parameter
+	float pi;
+	int n = this->upcount - this->blank_sd + 1;
 
-	float n = (float)iter + 1;
-
-	float std_dev;
-
-	if (n == 1) {
-		for (int i = 0; i < npar; i++)
+	if (this->upcount < this->blank_sd) {
+		for (int i = 0; i < this->npar; i++)
 		{
-			m1.at(i) = *pi;
-			m2.at(i) = *pi * *pi;
-			pi++;
+			pi = par[i];
+			m1.at(i) = pi;
+			m2.at(i) = pi * pi;
 		}
 	}
-	else if (iter < burn_sd)
+	else if (this->upcount < burn_sd)
 	{
-		for (int i = 0; i < npar; i++)
+		for (int i = 0; i < this->npar; i++)
 		{
-			m1.at(i) = m1.at(i) * ((n - 1) / n) + (*pi / n);
-			m2.at(i) = m2.at(i) * ((n - 1) / n) + (*pi * *pi / n);
-			pi++;
+			pi = par[i];
+			m1.at(i) = m1.at(i) * ((n - 1) / n) + (pi / n);
+			m2.at(i) = m2.at(i) * ((n - 1) / n) + (pi * pi / n);
 		}
 	}
 	else
 	{
-		for (int i = 0; i < npar; i++)
+		for (int i = 0; i < this->npar; i++)
 		{
-			//Rcout << *pi << " ";
-			m1.at(i) = m1.at(i) * ((n - 1) / n) + (*pi / n);
-			m2.at(i) = m2.at(i) * ((n - 1) / n) + (*pi * *pi / n);
-			// Population variance
-			std_dev = m2.at(i) - (m1.at(i) * m1.at(i));
-			// Sample size correction
-			//std_dev = std_dev * (n / (n - 1));
-			// Standard deviation - not variance
-			std_dev = sqrt(std_dev);
-
-			jump.at(i) = std_dev; // * 2.4 / sqrt(npar);
-
+			pi = par[i];
+			m1.at(i) = m1.at(i) * ((n - 1) / n) + (pi / n);
+			m2.at(i) = m2.at(i) * ((n - 1) / n) + (pi * pi / n);
 			pi++;
 		}
 	}
 
+
 };
 
-void rvar::unz(float in_nz)
+void rvar::jwrite(std::vector<cl_float> &jump)
 {
-	nz.at(nz_count % nz_num) = in_nz;
-
-	if (nz_count >= (nz_num - 1)) {
-		nz_avg = 0;
-		for (int i = 0; i < nz_num; i++)
-		{
-			nz_avg += nz.at(i);
-		}
-		nz_avg = nz_avg / nz_num;
+	cl_float std_dev;
+	for (int i = 0; i < this->npar; i++)
+	{
+			std_dev = m2.at(i) - (m1.at(i) * m1.at(i));
+			std_dev = sqrt(std_dev);
+			jump.at(i) = std_dev * mult;// * 2.4 / sqrt(npar);
 	}
-
-	nz_count++;
-
 }
 
 rvar::rvar(bconf cfg)
@@ -83,13 +59,11 @@ rvar::rvar(bconf cfg)
 	m1 = std::vector<float>(cfg.NPARS);
 	m2 = std::vector<float>(cfg.NPARS);
 	npar = cfg.NPARS;
-	m = 1;
-	nz_num = 1;
-	burn_sd = 10;
+	upcount = -1;
 
-	nz = std::vector<float>(nz_num);
-	nz_count = 0;
-	nz_avg = 0;
+	burn_sd = cfg.BURNSD;
+	blank_sd = cfg.BLANKSD;
+	mult     = cfg.JMULT;
 
 	for (int i = 0; i < npar; i++)
 	{

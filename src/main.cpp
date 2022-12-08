@@ -47,6 +47,9 @@ List par_temp
 		npar,
 		ocl.totalwi,
 		config["beta_rounds"],
+		config["burn_sd"],
+		config["blank_sd"],
+		config["jump_mult"],
 	};
 
 	// Keep track of running average of the acceptance ratio
@@ -220,12 +223,16 @@ List par_temp
 				beta_samples,
 				beta_r_samples,
 				cfg, samples, iter,
-				mbv);
+				mbv,
+				jvec,
+				run_avg,
+				ocl
+			);
 
 		Rcout << "@@main: iter " << iter
 		<< " \tpost: " << samples.at(iter, 0)
 		<< " \tpar["   << show_sd << "]: " << samples.at(iter, show_sd + 1)
-		<< " \tsd["    << show_sd << "]: " << jump.at(show_sd)
+		<< " \tsd["    << show_sd << "]: " << jvec.at(show_sd)
 		<< std::endl;
 	}
 

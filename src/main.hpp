@@ -1,5 +1,6 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
+#include "rvar.hpp"
 using namespace Rcpp;
 
 #define maindef
@@ -10,13 +11,15 @@ typedef NumericMatrix nmat;
 
 template <typename T> class Ovec;
 class OclHandler;
-class rvar;
 
 struct bconf
 {
 	int NPARS;
 	int POINTS;
 	int BROUNDS;
+	int BURNSD;
+	int BLANKSD;
+	int JMULT;
 };
 
 struct ravg
@@ -199,24 +202,6 @@ class Ovec {
 	}
 };
 
-class rvar {
-	std::vector<cl_float> m1;
-	std::vector<cl_float> m2;
-	int npar;
-	std::vector<cl_float> nz;
-	cl_float lstd;
-	int burn_sd;
-
-	public:
-	int    nz_count;
-	cl_float nz_avg;
-	int    nz_num;
-	cl_float m;
-	rvar(bconf cfg);
-	void mult(nvec &adj_bounds);
-	void update(Ovec<cl_float> &par, NumericVector &jump, int iter, bconf &cfg);
-	void unz(cl_float in_nz);
-};
 
 struct mbvec {
 	Ovec<int> mb;
@@ -235,5 +220,8 @@ void pt_calc(
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	mbvec &mbv
+	mbvec &mbv,
+	std::vector<cl_float> &jump,
+	rvar &run_avg,
+	OclHandler &ocl
 );

@@ -4,7 +4,7 @@
 \alias{gpu_mcmc}
 \title{Run MCMC sampler on gpu}
 \usage{
-gpu_mcmc(kernel_code, config, init, dat)
+gpu_mcmc(kernel_code, config, init, jump, dat)
 }
 \arguments{
 \item{kernel_code}{The code, or file, for the kernel}
@@ -13,9 +13,9 @@ gpu_mcmc(kernel_code, config, init, dat)
 
 \item{init}{The initial parameters}
 
-\item{dat}{Double precision data}
-
 \item{jump}{The jump standard deviations}
+
+\item{dat}{Double precision data}
 }
 \description{
 Run MCMC sampler on gpu

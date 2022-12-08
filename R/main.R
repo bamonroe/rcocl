@@ -6,7 +6,7 @@ set_default <- function(cfg, name, value) {
   cfg
 }
 
-code_creator <- function(config, kernel_code, npar, dat, max_code = FALSE) {
+code_creator <- function(config, kernel_code, npar, dat, algo) {
   # Some names are going to be overwritten, just stop the user here. I could
   # warn them, but they shouldn't be doing this and probably don't mean to be.
   constants <- config$constants
@@ -38,13 +38,12 @@ code_creator <- function(config, kernel_code, npar, dat, max_code = FALSE) {
     make_mcmc_kern(
       dat,
       config$fn,
-      max_code
+      algo
     )
   )
   code <- paste(code, collapse = "\n\n")
 
-  fname <- ifelse(max_code, "/tmp/maxfull.c", "/tmp/full.c")
-
+  fname <- "/tmp/full.c"
   fconn <- file(fname, open = "w")
   writeLines(text = code, con = fconn, sep = "")
   close(fconn)
@@ -63,6 +62,7 @@ gpu_mcmc <- function(
   kernel_code,
   config,
   init,
+  jump,
   dat
 ) {
 
@@ -125,29 +125,36 @@ gpu_mcmc <- function(
     config0$mcmc_runs <- config$pre_mcmc
     config0$draws     <- config$pre_draws
 
-    code <- code_creator(config0, kernel_code, npar, dat, max_code = TRUE)
+    code <- code_creator(config0, kernel_code, npar, dat, algo = "max")
 
     samples0 <- max_post(
       kernel_code = code,
       config = config0,
       init = init,
-      jump = rep(config0$pre_jump, npar),
+      jump = jump,
       dat = dat,
       use_barker = config$use_barker
     )
     samples0 <- samples0[[1]]
     init <- samples0[nrow(samples0), 2:(npar + 1)]
+
+    out <- list(NA, NA, samples0)
+    names(out) <- c("rejections", "betas", "samples")
   }
 
-  code <- code_creator(config, kernel_code, npar, dat, max_code = FALSE)
+  code <- code_creator(config, kernel_code, npar, dat, algo = "full")
 
-  out <- par_temp(
+  out <- full_mcmc(
+  #out <- par_temp(
     kernel_code = code,
     config = config,
     init = init,
-    jump = rep(config$jump, npar),
+    jump = jump,
     dat = dat
   )
+
+  out <- list(matrix(0, nrow = 2), matrix(0, nrow = 2), out[[1]])
+  names(out) <- c("rejections", "betas", "samples")
 
   samples <- as.data.frame(out[[3]])
   colnames(samples) <- c("posterior", paste0("theta", seq_len(npar)))

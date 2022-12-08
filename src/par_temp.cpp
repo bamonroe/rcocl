@@ -21,7 +21,10 @@ void pt_calc(
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
-	mbvec &mbv
+	mbvec &mbv,
+	std::vector<cl_float> &jump,
+	rvar &run_avg,
+	OclHandler &ocl
 )
 {
 
@@ -171,6 +174,8 @@ void pt_calc(
 			*beta.geti(j)   = beta_vec.at(i);
 	}
 
-
+	// update jump vector
+	//run_avg.update(par, jump, iter, cfg);
+	//ocl.write_buffer<cl_float*>(jump.data(), 5, cfg.NPARS, false);
 
 };
