@@ -12,6 +12,157 @@
 
 using namespace Rcpp;
 
+void fmcmc_display(
+	Ovec<cl_float> &ll,
+	Ovec<cl_float> &prior,
+	Ovec<cl_float> &par,
+	std::vector<cl_float> &jump,
+	std::vector<int> &rbvec,
+	bconf &cfg,
+	int iter,
+	List config
+) {
+
+	std::vector<cl_float> drow(cfg.NPARS + 1);
+	// The posterior
+	drow.at(0) = ll.at(0) + prior.at(0);
+
+	cl_float *par_i;
+	par_i   = par.getv(0);
+	for (int p = 0; p < cfg.NPARS; p++) {
+		drow.at(p + 1) = *par_i;
+		par_i++;
+	}
+
+	cl_float num_rb = 0.0;
+	std::for_each(rbvec.begin(), rbvec.end(), [&] (cl_float n) {
+			num_rb += n;
+	});
+
+	int show_sd = config["show_sd"];
+	int iskip = config["skip"];
+	int ikeep = config["keep_every"];
+
+	if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
+		Rcout  << "**full_mcmc: iter " << iter;
+	} else {
+		Rcout  << "@@full_mcmc: iter " << iter;
+	}
+
+	Rcout
+	<< " \tpost: " << drow.at(0)
+	<< " \tpar["   << show_sd << "]: " << drow.at(show_sd + 1)
+	<< " \tsd["    << show_sd << "]: " << jump.at(show_sd)
+	<< " \trb: "   << num_rb
+	<< std::endl;
+
+}
+
+int fmcmc_rubberband(
+	Ovec<cl_float> &ll,
+	Ovec<cl_float> &prior,
+	Ovec<cl_float> &par,
+	std::vector<cl_float> &jump,
+	bconf &cfg,
+	int iter,
+	OclHandler &ocl,
+	std::vector<cl_float> &m1,
+	std::vector<cl_float> &m2,
+	std::vector<int> &rbvec,
+	List config
+){
+
+	// Clear the vector
+	std::fill(rbvec.begin(), rbvec.end(), 0);
+
+	int iskip = config["rubber_band"];
+	int rb    = config["rb_bottom"];
+	if (iter > iskip || iter < rb) {
+		return(0);
+	}
+
+	cl_float *par_i, var;
+	int rnum = iter * cfg.POINTS;
+
+	// Assign the chosen pars to the full sample
+	cl_float upper = 5.0, correct = 3.5;
+
+	int b = 0, j = 0;;
+	for (int d = 0; d < ocl.ndev ; d++) {
+		par_i   = par.getv(d);
+		b = 0;
+		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			for (int p = 0; p < cfg.NPARS; p++) {
+				// Calculate the standard deviation
+				var = m2.at(p) - (m1.at(p) * m1.at(p));
+				var = sqrt(var);
+				// If the parameter is more than 5 standard deviations from the mean,
+				// rubber band it to 3 deviations away
+				if (*par_i > (m1.at(p) + upper * var)) {
+					*par_i = m1.at(p) + correct * var;
+					b++;
+				} else if (*par_i < (m1.at(p) - upper * var)) {
+					*par_i = m1.at(p) - correct * var;
+					b++;
+				}
+				// Increment the iterator
+				par_i++;
+			}
+
+			if (b > 0) {
+				b = 1;
+			}
+
+			rbvec.at(j) = b;
+
+			j++;
+		}
+	}
+
+	// Write the parameter buffer
+	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
+
+	return(1);
+}
+
+void collect_samples(
+	Ovec<cl_float> &ll,
+	Ovec<cl_float> &prior,
+	Ovec<cl_float> &par,
+	bconf &cfg,
+	NumericMatrix &samples,
+	OclHandler &ocl,
+	int iter,
+	int keep_row
+)
+{
+	cl_float *ll_p, *prior_p, *par_i;
+	int rnum = keep_row * cfg.POINTS;
+	// Assign the chosen pars to the full sample
+	for (int d = 0; d < ocl.ndev ; d++) {
+		ll_p    = ll.getv(d);
+		prior_p = prior.getv(d);
+		par_i   = par.getv(d);
+
+		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			// First the posterior
+			samples.at(rnum + wi, 0) = *ll_p + *prior_p;
+			// Second the chain
+			samples.at(rnum + wi, 1) = wi;
+			// Third the iteration
+			samples.at(rnum + wi, 2) = iter;
+
+			for (int p = 0; p < cfg.NPARS; p++) {
+				// Save the parameters
+				samples.at(rnum + wi, 3 + p) = *par_i;
+				par_i++;
+			}
+			ll_p++;
+			prior_p++;
+		}
+	}
+
+}
 
 void fmcmc_calc(
 	Ovec<cl_float> &ll,
@@ -22,48 +173,31 @@ void fmcmc_calc(
 	NumericMatrix &samples,
 	int iter,
 	OclHandler &ocl,
-	rvar &run_avg
+	rvar &run_avg,
+	std::vector<cl_float> &m1,
+	std::vector<cl_float> &m2
 ){
 
-	cl_float *ll_p, *prior_p, *par_i;
+	cl_float *par_i;
 
 	int rnum = iter * cfg.POINTS;
 
-	std::vector<cl_float> m1(cfg.NPARS);
-	std::vector<cl_float> m2(cfg.NPARS);
-
+	// Set m1 and m2 to 0
+	std::fill(m1.begin(), m1.end(), 0);
+	std::fill(m2.begin(), m2.end(), 0);
 
 	// Assign the chosen pars to the full sample
-	int n = 0;
 	for (int d = 0; d < ocl.ndev ; d++) {
-		ll_p    = ll.getv(d);
-		prior_p = prior.getv(d);
 		par_i   = par.getv(d);
-
-
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-			// Counter for the number of total items processed
-			// needed for the standard dev calc.
-			n++;
-
-			// Then the posterior
-			samples.at(rnum + wi, 0) = *ll_p + *prior_p;
-			// First the chain
-			samples.at(rnum + wi, 1) = wi;
-
 			for (int p = 0; p < cfg.NPARS; p++) {
 				// Live mean algorithm
-				m1.at(p) = *par_i / cfg.POINTS;
+				m1.at(p) += *par_i / cfg.POINTS;
 				// Live variance
-				m2.at(p) = (*par_i * *par_i) / cfg.POINTS;
-				// Finally the parameters
-				samples.at(rnum + wi, 2 + p) = *par_i;
+				m2.at(p) += (*par_i * *par_i) / cfg.POINTS;
+				// Increment the iterator
 				par_i++;
 			}
-			ll_p++;
-			prior_p++;
-
-
 		}
 	}
 
@@ -72,11 +206,13 @@ void fmcmc_calc(
 		cl_float var;
 		for (int p = 0; p < cfg.NPARS; p++) {
 			var = m2.at(p) - (m1.at(p) * m1.at(p));
-			jump.at(p) = sqrt(var) * 2.4 / sqrt(cfg.NPARS);
+			var = sqrt(var) * 2.4 / sqrt(cfg.NPARS);
+			jump.at(p) = var;
+			//Rcout << var << std::endl;
 		}
+		//Rcout << std::endl;
 		// Write the jump buffer
 		ocl.write_buffer<cl_float*>(jump.data(), 4, cfg.NPARS, false);
-		ocl.finish();
 	}
 }
 
@@ -98,6 +234,14 @@ List full_mcmc
 {
 	// Number of iterations
 	int draws = config["draws"];
+	// Keep every ikeep iterations
+	int ikeep = config["keep_every"];
+	// Skip the first iskip iterations
+	int iskip = config["skip"];
+
+	// number of iterations
+	int niter = iskip + ikeep * draws;
+
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
 	// The device number
@@ -205,8 +349,8 @@ List full_mcmc
 				par_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = std::numeric_limits<cl_float>::lowest();
-			*prior_init = std::numeric_limits<cl_float>::lowest();
+			*like_init  = -9000;
+			*prior_init = -1000;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
 			// Increment pointers
@@ -230,15 +374,24 @@ List full_mcmc
 	// Extra cols:
 	//   posterior
 	//   chain
-	int extra_cols = 2;
+	//   iteration
+	int extra_cols = 3;
 	NumericMatrix samples(draws * cfg.POINTS, cfg.NPARS + extra_cols);
+
+	std::vector<std::vector<cl_float>> rm1;
+	std::vector<std::vector<cl_float>> rm2;
+	std::vector<cl_float> m1(cfg.NPARS);
+	std::vector<cl_float> m2(cfg.NPARS);
+	std::vector<int> rbvec(cfg.POINTS);
+	std::vector<std::vector<cl_float>> display_row;
 
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
 	int riter = 0;
+	int keep_row = 0;
 	// And loop through the iterations
-	for (int iter = 0; iter < draws; iter++)
-{
+	for (int iter = 0; iter < niter; iter++)
+	{
 		// Run the kernel on all devices
 		ocl.run_kernel("mcmc");
 		// Read result from GPU to here
@@ -248,20 +401,22 @@ List full_mcmc
 		// Kernel needs to have finished
 		ocl.finish();
 
-		fmcmc_calc(ll, prior, par, jvec, cfg, samples, iter, ocl, run_avg);
+		// Calculate the jump distribution
+		fmcmc_calc(ll, prior, par, jvec, cfg, samples, iter, ocl, run_avg, m1, m2);
+		// Collect the samples
+		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
+			collect_samples(ll, prior, par, cfg, samples, ocl, iter, keep_row);
+			riter = keep_row * cfg.POINTS;
+			keep_row++;
+		}
+		fmcmc_rubberband(ll, prior, par, jvec, cfg, iter, ocl, m1, m2, rbvec, config);
 
-		riter = iter * cfg.POINTS;
-
-		Rcout << "@@full_mcmc: iter " << iter;
-		Rcout << " \tpost: " << samples.at(riter, 0)
-		<< " \tpar["   << show_sd << "]: " << samples.at(riter, show_sd + extra_cols)
-		<< " \tsd["    << show_sd << "]: " << jvec.at(show_sd)
-		<< std::endl;
-
+		// Display some information
+		fmcmc_display(ll, prior, par, jvec, rbvec, cfg, iter, config);
+		ocl.finish();
 	}
 
 	List out = List::create(samples);
 
 	return out;
 };
-

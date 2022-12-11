@@ -157,8 +157,8 @@ gpu_mcmc <- function(
   names(out) <- c("rejections", "betas", "samples")
 
   samples <- as.data.frame(out[[3]])
-  colnames(samples) <- c("posterior", paste0("theta", seq_len(npar)))
-  samples$iter <- seq_len(nrow(samples))
+  cn <- c("posterior", "chain", "iter", paste0("theta", seq_len(npar)))
+  colnames(samples) <- cn
 
   rrates <- out[[1]]
   betas  <- out[[2]]
