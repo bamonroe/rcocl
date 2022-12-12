@@ -65,6 +65,8 @@ algo_pieces <- list(
     resolve = runif(&s);
     resolve = log(resolve);
 
+    //printf(\"ratio: %f\tresolve: %f\\n\", ratio, resolve);
+
     if (isfinite(final_proposed)) {
       if (ratio > resolve) {
         current[0] = proposed[0];

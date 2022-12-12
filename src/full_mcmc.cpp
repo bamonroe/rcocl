@@ -34,10 +34,12 @@ void fmcmc_display(
 		par_i++;
 	}
 
+	// Average rubber bands per chain
 	cl_float num_rb = 0.0;
 	std::for_each(rbvec.begin(), rbvec.end(), [&] (cl_float n) {
 			num_rb += n;
 	});
+	num_rb = num_rb / cfg.POINTS;
 
 	int show_sd = config["show_sd"];
 	int iskip = config["skip"];
@@ -85,13 +87,14 @@ int fmcmc_rubberband(
 	int rnum = iter * cfg.POINTS;
 
 	// Assign the chosen pars to the full sample
-	cl_float upper = 5.0, correct = 3.5;
+	std::vector<cl_float> rb_bounds = Rcpp::as<std::vector<cl_float>>(config["rb_bounds"]);
+	cl_float upper = rb_bounds[0], correct = rb_bounds[1];
 
 	int b = 0, j = 0;;
 	for (int d = 0; d < ocl.ndev ; d++) {
 		par_i   = par.getv(d);
-		b = 0;
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			b = 0;
 			for (int p = 0; p < cfg.NPARS; p++) {
 				// Calculate the standard deviation
 				var = m2.at(p) - (m1.at(p) * m1.at(p));
@@ -107,10 +110,6 @@ int fmcmc_rubberband(
 				}
 				// Increment the iterator
 				par_i++;
-			}
-
-			if (b > 0) {
-				b = 1;
 			}
 
 			rbvec.at(j) = b;
@@ -349,8 +348,8 @@ List full_mcmc
 				par_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = -9000;
-			*prior_init = -1000;
+			*like_init  = -90000;
+			*prior_init = -10000;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
 			// Increment pointers
