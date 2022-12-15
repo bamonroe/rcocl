@@ -44,6 +44,7 @@ void kernel mcmc (
   global rtype* par,
   global uint*  rng_state,
   global rtype* jump,
+  global rtype* accept,
   // user args
 "
 )
@@ -67,15 +68,14 @@ algo_pieces <- list(
 
     //printf(\"ratio: %f\tresolve: %f\\n\", ratio, resolve);
 
-    if (isfinite(final_proposed)) {
       if (ratio > resolve) {
         current[0] = proposed[0];
         current[1] = proposed[1];
         for (int i = 0; i < NPAR; i++) {
           pars[i] = ppars[i];
         }
+        aavg += 1.0 / MCMC_RUNS;
       }
-    }
 ",
   max = "
     // Here we only care about improving
@@ -96,11 +96,13 @@ algo_pieces <- list(
 pre_algo <- list(
   beta = function(dat, fn) {
     "\n// Keep track of the beta value used in local exporation
-      rtype bval = beta[gid];\n"
+      rtype bval = beta[gid];
+      rtype aavg = 0;\n"
   },
   full = function(dat, fn) {
     "\n// Keep track of the beta value used in local exporation
-      rtype bval = 1.0;\n"
+      rtype bval = 1.0;
+      rtype aavg = 0;\n"
   },
   max = function(dat, fn) {
     max_additional_arg <- "
@@ -216,6 +218,7 @@ mcmc_common <- list(
   // Recod the prior and likelihood separately
   prior_out[gid] = current[0];
   like_out[gid]  = current[1];
+  accept[gid] = aavg;
 }"
 )
 
