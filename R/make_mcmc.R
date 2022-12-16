@@ -33,7 +33,7 @@ mcmc_sigs <- list(
   global rtype* par,
   global rtype* beta,
   global uint*  rng_state,
-  global rtype* jump,
+  constant rtype* jump,
   // user args
 ",
   mcmc = "
@@ -43,7 +43,7 @@ void kernel mcmc (
   global rtype* like_out,
   global rtype* par,
   global uint*  rng_state,
-  global rtype* jump,
+  constant rtype* jump,
   global rtype* accept,
   // user args
 "

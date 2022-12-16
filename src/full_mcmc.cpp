@@ -2,6 +2,7 @@
 #include <CL/opencl.hpp>
 #include <unistd.h>
 #include <limits>
+#include <chrono>
 
 // Only define if needed
 #ifndef maindef
@@ -11,6 +12,11 @@
 #define __CL_ENABLE_EXCEPTIONS
 
 using namespace Rcpp;
+
+uint64_t timeSinceEpochMillisec() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
 
 void fmcmc_display(
 	Ovec<cl_float> &ll,
@@ -483,6 +489,12 @@ List full_mcmc
 	int riter = 0;
 	int keep_row = 0;
 	// And loop through the iterations
+	ocl.finish();
+
+	uint64_t avg_time;
+	uint64_t now0 = timeSinceEpochMillisec();
+	uint64_t now1;
+
 	for (int iter = 0; iter < niter; iter++)
 	{
 		// Run the kernel on all devices
@@ -509,7 +521,14 @@ List full_mcmc
 		// Display some information
 		fmcmc_display(ll, prior, par, jvec, rbvec, cfg, iter, config, avg_accept);
 		ocl.finish();
+
+		avg_time = avg_time * (iter / (iter + 1)) + ((now1 - now0) / (iter + 1));
+		now0 = now1;
+
 	}
+
+	Rcout << "Done with iterations" << std::endl;
+	Rcout << "Average time per iteration was " << avg_time / 1000.0 << std::endl;
 
 	List out = List::create(samples);
 
