@@ -52,7 +52,7 @@ void fmcmc_display(
 	int iskip = config["skip"];
 	int ikeep = config["keep_every"];
 
-	if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
+	if (iter >= iskip && ((iter - iskip) % ikeep) == 0) {
 		Rcout  << "**iter: " << iter;
 	} else {
 		Rcout  << "@@iter: " << iter;
@@ -491,9 +491,10 @@ List full_mcmc
 	// And loop through the iterations
 	ocl.finish();
 
-	uint64_t avg_time;
+	double avg_time = 0;
 	uint64_t now0 = timeSinceEpochMillisec();
 	uint64_t now1;
+	double diff = 0, n;
 
 	for (int iter = 0; iter < niter; iter++)
 	{
@@ -522,13 +523,17 @@ List full_mcmc
 		fmcmc_display(ll, prior, par, jvec, rbvec, cfg, iter, config, avg_accept);
 		ocl.finish();
 
-		avg_time = avg_time * (iter / (iter + 1)) + ((now1 - now0) / (iter + 1));
+		// Collect iteration times
+		now1 = timeSinceEpochMillisec();
+		diff = now1 - now0;
+		n    = iter;
+		avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
 		now0 = now1;
-
 	}
 
 	Rcout << "Done with iterations" << std::endl;
-	Rcout << "Average time per iteration was " << avg_time / 1000.0 << std::endl;
+	Rcout << "Average time per iteration: " << avg_time << "ms" <<std::endl;
+	Rcout << "Total iteration time:       " << avg_time * niter / 1000 << "s" <<std::endl;
 
 	List out = List::create(samples);
 
