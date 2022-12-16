@@ -66,8 +66,6 @@ algo_pieces <- list(
     resolve = runif(&s);
     resolve = log(resolve);
 
-    //printf(\"ratio: %f\tresolve: %f\\n\", ratio, resolve);
-
       if (ratio > resolve) {
         current[0] = proposed[0];
         current[1] = proposed[1];
@@ -111,7 +109,7 @@ pre_algo <- list(
       // Draw proposals from a random normal distribution
       if (gid > 0) {
         for (int i = 0; i < NPAR; i++) {
-          ppars[i] = rnorm(&s, pars[i], jump[i]);
+          ppars[i] = rnorm(&s, pars[i], jvec[i]);
         }"
     fsig <- gen_fsig(fn, dat)
     add_piece <- paste(c(max_additional_arg, fsig), collapse = "\n")
@@ -181,6 +179,12 @@ mcmc_common <- list(
     pars[i] = par[gid * NPAR + i];
   }
 
+  // The jump vector for this model
+  rtype jvec[NPAR];
+  for (int i = 0; i < NPAR; i++) {
+    jvec[i] = jump[gid * NPAR + i];
+  }
+
   // Some algebra needs to happen to the proposed, so it happens here
   rtype final_proposed, final_current, resolve, ratio;
 
@@ -199,7 +203,7 @@ mcmc_common <- list(
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // Draw proposals from a random normal distribution
     for (int i = 0; i < NPAR; i++) {
-      ppars[i] = rnorm(&s, pars[i], jump[i]);
+      ppars[i] = rnorm(&s, pars[i], jvec[i]);
     }\n",
   # Piece 4
   # Final piece doesn't need any work
@@ -278,7 +282,7 @@ mcmc_pieces <- list(
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // Draw proposals from a random normal distribution
     for (int i = 0; i < NPAR; i++) {
-      ppars[i] = rnorm(&s, pars[i], jump[i]);
+      ppars[i] = rnorm(&s, pars[i], jvec[i]);
     }
   ",
   # Piece 4

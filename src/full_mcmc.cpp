@@ -16,7 +16,7 @@ void fmcmc_display(
 	Ovec<cl_float> &ll,
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
-	std::vector<cl_float> &jump,
+	Ovec<cl_float> &jump,
 	std::vector<int> &rbvec,
 	bconf &cfg,
 	int iter,
@@ -66,7 +66,6 @@ int fmcmc_rubberband(
 	Ovec<cl_float> &ll,
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
-	std::vector<cl_float> &jump,
 	bconf &cfg,
 	int iter,
 	OclHandler &ocl,
@@ -170,11 +169,13 @@ void fmcmc_calc(
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
 	Ovec<cl_float> &accepts,
-	std::vector<cl_float> &jump,
+	Ovec<cl_float> &jump,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
 	OclHandler &ocl,
+	std::vector<std::vector<cl_float>> &rm1,
+	std::vector<std::vector<cl_float>> &rm2,
 	std::vector<cl_float> &m1,
 	std::vector<cl_float> &m2,
 	cl_float &jump_mult,
@@ -182,6 +183,7 @@ void fmcmc_calc(
 ){
 
 	cl_float *par_i, *rej_i;
+	cl_float *rm1_i, *rm2_i;
 
 	int rnum = iter * cfg.POINTS;
 
@@ -193,25 +195,40 @@ void fmcmc_calc(
 	avg_accept = 0;
 
 	// Assign the chosen pars to the full sample
+	// Work item counter
+	int wic = -1;
 	for (int d = 0; d < ocl.ndev ; d++) {
 		par_i   = par.getv(d);
 		rej_i   = accepts.getv(d);
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+			// Increment the work item counter
+			wic++;
+
+			rm1_i = rm1.at(wic).data();
+			rm2_i = rm2.at(wic).data();
 
 			avg_accept += *rej_i / cfg.POINTS;
 			rej_i++;
 
 			for (int p = 0; p < cfg.NPARS; p++) {
+
+				// Winithin chain mean and variance
+				*rm1_i = *rm1_i * (iter / (iter + 1)) + (*par_i / (iter + 1));
+				*rm2_i = *rm2_i * (iter / (iter + 1)) + ((*par_i * *par_i) / (iter + 1));
+
+				// Between chain mean and variance parameters
 				// Live mean algorithm
 				m1.at(p) += *par_i / cfg.POINTS;
 				// Live variance
 				m2.at(p) += (*par_i * *par_i) / cfg.POINTS;
-				// Increment the iterator
+
+				// Increment the iterators
 				par_i++;
+				rm1_i++;
+				rm2_i++;
 			}
 		}
 	}
-
 	// Update jump after the burn_sd
 	if (iter > cfg.BURNSD) {
 
@@ -222,16 +239,39 @@ void fmcmc_calc(
 		}
 		//jump_mult = 1;
 
-		cl_float var;
-		for (int p = 0; p < cfg.NPARS; p++) {
-			var = m2.at(p) - (m1.at(p) * m1.at(p));
-			var = sqrt(var) * jump_mult * 2.4 / sqrt(cfg.NPARS);
-			jump.at(p) = var;
-			//Rcout << var << std::endl;
+		cl_float bvar, wvar, *jump_i;
+		wic = 0;
+		for (int d = 0; d < ocl.ndev ; d++) {
+			jump_i = jump.getv(d);
+			for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+				rm1_i = rm1.at(wic).data();
+				rm2_i = rm2.at(wic).data();
+				for (int p = 0; p < cfg.NPARS; p++) {
+					// Between_chain variance
+					bvar = m2.at(p) - (m1.at(p) * m1.at(p));
+					bvar = sqrt(bvar);
+
+					// Within_chain variance
+					wvar = *rm2_i - (*rm1_i * *rm1_i);
+					wvar = sqrt(wvar);
+
+					// Average the between and within variance
+					*jump_i = ((bvar + wvar) / 2);
+					// Adjust this by a scaling factor to keep acceptance rates in a good range
+					*jump_i = *jump_i * (2.4 / sqrt(cfg.NPARS)) * jump_mult;
+
+					rm1_i++;
+					rm2_i++;
+					jump_i++;
+					//Rcout << var << std::endl;
+				}
+				wic++;
+			}
 		}
-		//Rcout << std::endl;
+
 		// Write the jump buffer
-		ocl.write_buffer<cl_float*>(jump.data(), 4, cfg.NPARS, false);
+		ocl.write_buffer<Ovec<cl_float>&>(jump, 4, cfg.NPARS, true);
+		ocl.finish();
 	}
 }
 
@@ -290,12 +330,8 @@ List full_mcmc
 	ocl.make_buffer<cl_float>(CL_MEM_READ_WRITE, cfg.NPARS, true);
 	// Add column to hold the state for RNG
 	ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
-
 	// Add column for the standard deviation of the proposal distributions
-	// and write it to devices right away
-	ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, cfg.NPARS, false);
-	std::vector<cl_float> jvec = as<std::vector<cl_float>>(jump);
-	ocl.write_buffer<cl_float*>(jvec.data(), ocl.bi(), cfg.NPARS, false);
+	ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, cfg.NPARS, true);
 
 	// Add column to hold the average rejection states
 	ocl.make_buffer<cl_uint>(CL_MEM_WRITE_ONLY, 1, true);
@@ -348,11 +384,13 @@ List full_mcmc
 	Ovec<cl_float> par(&ocl, cfg.NPARS); // Initial
 	// The arrays for the RNG states
 	Ovec<cl_uint> rng(&ocl, 1);
+	// The arrays for the jumps
+	Ovec<cl_float> jvec(&ocl, cfg.NPARS);
 	// The arrays for the rejection statistics
 	Ovec<cl_float> accepts(&ocl, 1);
 
 	// Initialize the parameter vector
-	cl_float *par_init, *like_init, *prior_init, *rej_init;
+	cl_float *par_init, *like_init, *prior_init, *rej_init, *jump_init;
 	cl_uint *rng_init;
 
 	int counter = 0;
@@ -360,23 +398,27 @@ List full_mcmc
 	for (int d = 0; d < ocl.ndev; d++)
 	{
 		// Parameter
-		par_init  = par.getv(d);
+		par_init   = par.getv(d);
 		// likelihood
 		like_init  = ll.getv(d);
 		// prior
 		prior_init = prior.getv(d);
 		// rng
-		rng_init = rng.getv(d);
+		rng_init   = rng.getv(d);
+		// rng
+		jump_init  = jvec.getv(d);
 		// rejects
-		rej_init = accepts.getv(d);
+		rej_init   = accepts.getv(d);
 
 		// Loop through the work-items per device
 		for (int i = 0; i < ocl.work_items[d]; i++){
 			// Initialize the parameters
 			for (int j = 0; j < cfg.NPARS; j++)
 			{
-				*par_init = init[j];
+				*par_init  = init[j];
+				*jump_init = jump[j];
 				par_init++;
+				jump_init++;
 			}
 			// Set prior and posterior to lowest possible values
 			*like_init  = -90000;
@@ -395,13 +437,15 @@ List full_mcmc
 	}
 
 	// Write the prior buffer
-	ocl.write_buffer<Ovec<cl_float>&>(prior, 0, 1, true);
+	ocl.write_buffer<Ovec<cl_float>&>(prior,   0, 1, true);
 	// Write the likelihood buffer
-	ocl.write_buffer<Ovec<cl_float>&>(ll, 1, 1, true);
+	ocl.write_buffer<Ovec<cl_float>&>(ll,      1, 1, true);
 	// Write the parameter buffer
-	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
+	ocl.write_buffer<Ovec<cl_float>&>(par,     2, cfg.NPARS, true);
 	// Write the RNG states
-	ocl.write_buffer<Ovec<cl_uint>&>(rng, 3, 1, true);
+	ocl.write_buffer<Ovec<cl_uint>&>(rng,      3, 1, true);
+	// Write the RNG states
+	ocl.write_buffer<Ovec<cl_float>&>(jvec,    4, cfg.NPARS, true);
 	// Write the rejection buffer
 	ocl.write_buffer<Ovec<cl_float>&>(accepts, 5, 1, true);
 
@@ -413,12 +457,23 @@ List full_mcmc
 	int extra_cols = 3;
 	NumericMatrix samples(draws * cfg.POINTS, cfg.NPARS + extra_cols);
 
+	// Within chain variance
 	std::vector<std::vector<cl_float>> rm1;
 	std::vector<std::vector<cl_float>> rm2;
+
+	// Filly with vectors of zeros
+	std::vector<cl_float> zeros(cfg.NPARS);
+	std::fill(zeros.begin(), zeros.end(), 0.0);
+	for (int i = 0; i < cfg.POINTS; i++) {
+			rm1.push_back(zeros);
+			rm2.push_back(zeros);
+	}
+
+	// Between chain variance
 	std::vector<cl_float> m1(cfg.NPARS);
 	std::vector<cl_float> m2(cfg.NPARS);
+	// Rubber band weights
 	std::vector<int> rbvec(cfg.POINTS);
-	std::vector<std::vector<cl_float>> display_row;
 
 	cl_float jump_mult = 1.0;
 	cl_float avg_accept = 1.0;
@@ -441,14 +496,15 @@ List full_mcmc
 		ocl.finish();
 
 		// Calculate the jump distribution
-		fmcmc_calc(ll, prior, par, accepts, jvec, cfg, samples, iter, ocl, m1, m2, jump_mult, avg_accept);
+		fmcmc_calc(ll, prior, par, accepts, jvec, cfg, samples, iter, ocl, rm1, rm2, m1, m2, jump_mult, avg_accept);
+
 		// Collect the samples
 		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
 			collect_samples(ll, prior, par, cfg, samples, ocl, iter, keep_row);
 			riter = keep_row * cfg.POINTS;
 			keep_row++;
 		}
-		fmcmc_rubberband(ll, prior, par, jvec, cfg, iter, ocl, m1, m2, rbvec, config);
+		fmcmc_rubberband(ll, prior, par, cfg, iter, ocl, m1, m2, rbvec, config);
 
 		// Display some information
 		fmcmc_display(ll, prior, par, jvec, rbvec, cfg, iter, config, avg_accept);
