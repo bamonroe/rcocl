@@ -328,8 +328,8 @@ get_mcmc_cnames <- function(n, type = "double", name = "double", spaces = 2, pre
 
 get_dinames <- function(nitems, spaces = 2, add_scope = TRUE) {
 
-  gscope <- ifelse(add_scope, "global", "")
-  lscope <- ifelse(add_scope, "global", "")
+  gscope <- ifelse(add_scope, "constant", "")
+  lscope <- ifelse(add_scope, "constant", "")
 
   us <- ifelse(add_scope, "_", "")
 
