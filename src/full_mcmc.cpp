@@ -23,7 +23,6 @@ void fmcmc_display(
 	Ovec<cl_float> &prior,
 	Ovec<cl_float> &par,
 	Ovec<cl_float> &jump,
-	std::vector<int> &rbvec,
 	bconf &cfg,
 	int iter,
 	List config,
@@ -41,13 +40,6 @@ void fmcmc_display(
 		par_i++;
 	}
 
-	// Average rubber bands per chain
-	cl_float num_rb = 0.0;
-	std::for_each(rbvec.begin(), rbvec.end(), [&] (cl_float n) {
-			num_rb += n;
-	});
-	num_rb = num_rb / cfg.POINTS;
-
 	int show_sd = config["show_sd"];
 	int iskip = config["skip"];
 	int ikeep = config["keep_every"];
@@ -62,73 +54,9 @@ void fmcmc_display(
 	<< " \tpost: "   << drow.at(0)
 	<< " \tpar["     << show_sd << "]: " << drow.at(show_sd + 1)
 	<< " \tsd["      << show_sd << "]: " << jump.at(show_sd)
-	<< " \trb: "     << num_rb
 	<< " \taccept: " << avg_accept
 	<< std::endl;
 
-}
-
-int fmcmc_rubberband(
-	Ovec<cl_float> &ll,
-	Ovec<cl_float> &prior,
-	Ovec<cl_float> &par,
-	bconf &cfg,
-	int iter,
-	OclHandler &ocl,
-	std::vector<cl_float> &m1,
-	std::vector<cl_float> &m2,
-	std::vector<int> &rbvec,
-	List config
-){
-
-	// Clear the vector
-	std::fill(rbvec.begin(), rbvec.end(), 0);
-
-	int iskip = config["rubber_band"];
-	int rb    = config["rb_bottom"];
-	if (iter > iskip || iter < rb) {
-		return(0);
-	}
-
-	cl_float *par_i, var;
-	int rnum = iter * cfg.POINTS;
-
-	// Assign the chosen pars to the full sample
-	std::vector<cl_float> rb_bounds = Rcpp::as<std::vector<cl_float>>(config["rb_bounds"]);
-	cl_float upper = rb_bounds[0], correct = rb_bounds[1];
-
-	int b = 0, j = 0;;
-	for (int d = 0; d < ocl.ndev ; d++) {
-		par_i   = par.getv(d);
-		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-			b = 0;
-			for (int p = 0; p < cfg.NPARS; p++) {
-				// Calculate the standard deviation
-				var = m2.at(p) - (m1.at(p) * m1.at(p));
-				var = sqrt(var);
-				// If the parameter is more than 5 standard deviations from the mean,
-				// rubber band it to 3 deviations away
-				if (*par_i > (m1.at(p) + upper * var)) {
-					*par_i = m1.at(p) + correct * var;
-					b++;
-				} else if (*par_i < (m1.at(p) - upper * var)) {
-					*par_i = m1.at(p) - correct * var;
-					b++;
-				}
-				// Increment the iterator
-				par_i++;
-			}
-
-			rbvec.at(j) = b;
-
-			j++;
-		}
-	}
-
-	// Write the parameter buffer
-	ocl.write_buffer<Ovec<cl_float>&>(par, 2, cfg.NPARS, true);
-
-	return(1);
 }
 
 void collect_samples(
@@ -288,7 +216,7 @@ void fmcmc_calc(
 //' @param jump        The jump standard deviations
 //' @param dat         cl_float precision data
 // [[Rcpp::export]]
-List full_mcmc
+NumericMatrix full_mcmc
 (
 	String kernel_code,
 	List config,
@@ -303,6 +231,8 @@ List full_mcmc
 	int ikeep = config["keep_every"];
 	// Skip the first iskip iterations
 	int iskip = config["skip"];
+	// Which algorithm are we running
+	std::string algo = config["algo"];
 
 	// number of iterations
 	int niter = iskip + ikeep * draws;
@@ -319,14 +249,8 @@ List full_mcmc
 	bconf cfg = {
 		config["npar"],
 		ocl.totalwi,
-		config["beta_rounds"],
 		config["burn_sd"],
-		config["blank_sd"],
-		config["jump_mult"],
 	};
-
-	// Keep track of running average of the acceptance ratio
-	rvar run_avg(cfg);
 
 	// Add the prior column
 	ocl.make_buffer<cl_float>(CL_MEM_READ_WRITE, 1, true);
@@ -346,37 +270,29 @@ List full_mcmc
 	ocl.write_buffer<cl_float*>(wzeros.data(), ocl.bi(), 1, true);
 
 	// Write in the data
-	List tdat, ddat, idat;
+	List ddat, idat;
 
 	NumericVector dvec;
 	IntegerVector ivec;
 
-	std::string dtypes[2] = {"global", "local"};
+	ddat = dat["double"];
+	idat = dat["int"];
 
-	std::vector<std::vector<cl_float>> fvecs;
+	for (int i = 0; i < ddat.length(); i++) {
+		// Get the List item into vectors
+		dvec = ddat[i];
+		std::vector<cl_float> sdvec (dvec.begin(), dvec.end());
 
-	for (std::string dtype : dtypes) {
+		ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, sdvec.size(), false);
+		ocl.write_buffer<cl_float*>(sdvec.data(), ocl.bi(), dvec.length(), false);
+		ocl.finish();
+	}
 
-		tdat = dat[dtype];
-		ddat = tdat["double"];
-		idat = tdat["int"];
-
-		for (int i = 0; i < ddat.length(); i++) {
-			// Get the List item into vectors
-			dvec = ddat[i];
-			std::vector<cl_float> sdvec (dvec.begin(), dvec.end());
-
-			ocl.make_buffer<cl_float>(CL_MEM_READ_ONLY, sdvec.size(), false);
-			ocl.write_buffer<cl_float*>(sdvec.data(), ocl.bi(), dvec.length(), false);
-			ocl.finish();
-		}
-
-		for (int i = 0; i < idat.length(); i++) {
-			// Get the List item into vectors
-			ivec = idat.at(i);
-			ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
-			ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi(), ivec.length(), false);
-		}
+	for (int i = 0; i < idat.length(); i++) {
+		// Get the List item into vectors
+		ivec = idat.at(i);
+		ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
+		ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi(), ivec.length(), false);
 	}
 
 	// Everything up to here needs to have finished
@@ -478,8 +394,6 @@ List full_mcmc
 	// Between chain variance
 	std::vector<cl_float> m1(cfg.NPARS);
 	std::vector<cl_float> m2(cfg.NPARS);
-	// Rubber band weights
-	std::vector<int> rbvec(cfg.POINTS);
 
 	cl_float jump_mult = 1.0;
 	cl_float avg_accept = 1.0;
@@ -499,7 +413,7 @@ List full_mcmc
 	for (int iter = 0; iter < niter; iter++)
 	{
 		// Run the kernel on all devices
-		ocl.run_kernel("mcmc");
+		ocl.run_kernel(algo);
 		// Read result from GPU to here
 		ocl.read_buffer<Ovec<cl_float>&>(prior,   0, 1, true);
 		ocl.read_buffer<Ovec<cl_float>&>(ll,      1, 1, true);
@@ -517,10 +431,9 @@ List full_mcmc
 			riter = keep_row * cfg.POINTS;
 			keep_row++;
 		}
-		fmcmc_rubberband(ll, prior, par, cfg, iter, ocl, m1, m2, rbvec, config);
 
 		// Display some information
-		fmcmc_display(ll, prior, par, jvec, rbvec, cfg, iter, config, avg_accept);
+		fmcmc_display(ll, prior, par, jvec, cfg, iter, config, avg_accept);
 		ocl.finish();
 
 		// Collect iteration times
@@ -535,7 +448,5 @@ List full_mcmc
 	Rcout << "Average time per iteration: " << avg_time << "ms" <<std::endl;
 	Rcout << "Total iteration time:       " << avg_time * niter / 1000 << "s" <<std::endl;
 
-	List out = List::create(samples);
-
-	return out;
+	return samples;
 };

@@ -11,7 +11,7 @@ Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
 // full_mcmc
-List full_mcmc(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
+NumericMatrix full_mcmc(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
 RcppExport SEXP _rcocl_full_mcmc(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;

@@ -16,10 +16,7 @@ struct bconf
 {
 	int NPARS;
 	int POINTS;
-	int BROUNDS;
 	int BURNSD;
-	int BLANKSD;
-	int JMULT;
 };
 
 struct ravg

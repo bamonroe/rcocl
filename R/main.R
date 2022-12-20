@@ -43,6 +43,7 @@ code_creator <- function(config, kernel_code, npar, dat, algo) {
   )
   code <- paste(code, collapse = "\n\n")
 
+  # Write out the file for debugging purposes
   fname <- "/tmp/full.c"
   fconn <- file(fname, open = "w")
   writeLines(text = code, con = fconn, sep = "")
@@ -67,7 +68,10 @@ gpu_mcmc <- function(
 ) {
 
   # Some terms are required in the config
-  required_cfg <- c("draws", "fn", "mcmc_runs", "dlist")
+  required_cfg <- c(
+    "draws",   "fn",      "mcmc_runs",
+    "dlist",   "burn_sd", "keep_every",
+    "show_sd", "skip",    "algo")
   check <- ! required_cfg %in% names(config)
 
   if (any(check)) {
@@ -97,11 +101,9 @@ gpu_mcmc <- function(
   }
 
   # Some names for the function are impermissible
-  if (config$fn == "mcmc") stop("You can't name your function mcmc")
-
-  if (! config$use_barker %in% c(0, 1)) {
-    stop("The 'use_barker' config must be set to either 0 or 1")
-  }
+  forbidden <- c("mhmc", "gibbs")
+  if (config$fn %in% forbidden)
+    stop("You can't name your function mhmc or gibbs")
 
   # The initial paramters need to be a numeric vector
   if (! is.vector(init, mode = "numeric")) {
@@ -113,39 +115,18 @@ gpu_mcmc <- function(
 
   # Add a few extra items here and there
   # We need to know the number of parameters often
-  npar         <- length(init)
+  npar <- length(init)
 
   # Some things need to be overwritten
   config$npar  <- npar
   # Some things are optional
   config <- set_default(config, "show_sd", 0)
 
-  if (config$pre_draws > 0) {
-    config0           <- config
-    config0$mcmc_runs <- config$pre_mcmc
-    config0$draws     <- config$pre_draws
+  # Get the code
+  code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
 
-    code <- code_creator(config0, kernel_code, npar, dat, algo = "max")
-
-    samples0 <- max_post(
-      kernel_code = code,
-      config = config0,
-      init = init,
-      jump = jump,
-      dat = dat,
-      use_barker = config$use_barker
-    )
-    samples0 <- samples0[[1]]
-    init <- samples0[nrow(samples0), 2:(npar + 1)]
-
-    out <- list(NA, NA, samples0)
-    names(out) <- c("rejections", "betas", "samples")
-  }
-
-  code <- code_creator(config, kernel_code, npar, dat, algo = "full")
-
+  # Collect the samples
   out <- full_mcmc(
-  #out <- par_temp(
     kernel_code = code,
     config = config,
     init = init,
@@ -153,24 +134,10 @@ gpu_mcmc <- function(
     dat = dat
   )
 
-  out <- list(matrix(0, nrow = 2), matrix(0, nrow = 2), out[[1]])
-  names(out) <- c("rejections", "betas", "samples")
-
-  samples <- as.data.frame(out[[3]])
-  cn <- c("posterior", "chain", "iter", paste0("theta", seq_len(npar)))
+  samples <- as.data.frame(out)
+  cn <- c("posterior", "chain", "iter", "arate")
+  cn <- c(cn, paste0("theta", seq_len(npar)))
   colnames(samples) <- cn
 
-  rrates <- out[[1]]
-  betas  <- out[[2]]
-
-  rrates <- rrates[which(seq_len(nrow(rrates)) %% 2 == 1), ]
-  betas  <- betas[which(seq_len(nrow(betas)) %% 2 == 1), ]
-
-  out[[1]] <- rrates
-  out[[2]] <- betas
-  out[[3]] <- samples
-
-  names(out) <- c("rejections", "betas", "samples")
-  out
-
+  samples
 }
