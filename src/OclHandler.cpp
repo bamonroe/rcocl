@@ -13,6 +13,8 @@ OclHandler::OclHandler(List &dev, String &code)
 
 	pairs = std::vector<ocl_pairs>(dev.length());
 
+
+
 	for (int i = 0; i < (int)dev.length(); i++)
 	{
 		plat = dev[i];

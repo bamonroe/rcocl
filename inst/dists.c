@@ -1,4 +1,3 @@
-dists <- "
 #define PI 3.14159265358979
 #define SQ2PI 2.506628274631
 #define SQ2 1.4142135623731
@@ -107,4 +106,3 @@ rtype digamma(rtype x, rtype a, rtype b) {
 	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
 	return(exp(out));
 }
-"

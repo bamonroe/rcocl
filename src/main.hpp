@@ -1,10 +1,10 @@
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
-#include "rvar.hpp"
 using namespace Rcpp;
 
 #define maindef
-#define rtype cl_float
+//#define rtype cl_float
+typedef cl_float rtype;
 
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
@@ -21,7 +21,7 @@ struct bconf
 
 struct ravg
 {
-	cl_float ratio;
+	rtype ratio;
 	int n;
 	int N;
 };
@@ -192,6 +192,13 @@ class Ovec {
 		return(*geti(wi));
 	}
 
+	// Get the pointer the position in the correct vector that corresponds
+	// to work item 'wi'
+	T at(int di, int wi, int i)
+	{
+		return(val[di][wi * m + i]);
+	}
+
 	// Get the pointer to the beginning of the vector associated with device 'di'
 	T* getv(int di)
 	{
@@ -206,19 +213,18 @@ struct mbvec {
 };
 
 void pt_calc(
-	Ovec<cl_float> &ll,
-	Ovec<cl_float> &prior,
-	Ovec<cl_float> &par,
-	Ovec<cl_float> &beta,
-	std::vector<cl_float> &beta_vec,
-	std::vector<cl_float> &beta_rrate,
+	Ovec<rtype> &ll,
+	Ovec<rtype> &prior,
+	Ovec<rtype> &par,
+	Ovec<rtype> &beta,
+	std::vector<rtype> &beta_vec,
+	std::vector<rtype> &beta_rrate,
 	NumericMatrix &beta_samples,
 	NumericMatrix &beta_r_samples,
 	bconf &cfg,
 	NumericMatrix &samples,
 	int iter,
 	mbvec &mbv,
-	std::vector<cl_float> &jump,
-	rvar &run_avg,
+	std::vector<rtype> &jump,
 	OclHandler &ocl
 );

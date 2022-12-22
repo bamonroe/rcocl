@@ -75,10 +75,14 @@ void kernel gibbs (
 			// Propose a new value for parameter 'pari'
       ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
 
+			if (gid == 0 && !isfinite(ppars[pari])) {
+				printf("pars[%d] = %f\tppars[%d] = %f\tjvec[%d]= %f\ts: %d\n", pari, pars[pari], pari, ppars[pari], pari, jvec[pari], s);
+			}
+
 			// Get the value of the propposed conditional posterior
 			@@function_name@@ (
-				current,
-				pars,
+				proposed,
+				ppars,
 				pari,
 				@@fn_user_args@@
 			);
@@ -86,6 +90,7 @@ void kernel gibbs (
 			// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
 			final_proposed = proposed[0] + proposed[1];
 			final_current  = current[0]  + current[1];
+
 
 			// Take the difference
 			ratio   = final_proposed - final_current;
@@ -96,18 +101,26 @@ void kernel gibbs (
 			// And log it so we don't have to exponentiate the log-posterior
 			resolve = log(resolve);
 
-			if (ratio > resolve) {
-				// If we accept the proprosed parameter, then reset pars to reflect it
-				pars[pari] = ppars[pari];
-				// The rest of this is fluff
-				aavg += 1.0 / (MCMC_RUNS * NPAR);
-				out_prior += proposed[0];
-				out_like  += proposed[1];
-			} else {
-				// If we don't accept the proposed parameter,
-				// then reset the ppars to the original parameter
-				ppars[pari] = pars[pari];
-			}
+
+			//if (! isfinite(final_proposed)) {
+				//printf("ratio: %f\tresolve: %f\n", ratio, resolve);
+				if (ratio > resolve) {
+					// If we accept the proprosed parameter, then reset pars to reflect it
+					pars[pari] = ppars[pari];
+					// The rest of this is fluff
+					aavg += 1.0 / (MCMC_RUNS * NPAR);
+					out_prior += proposed[0];
+					out_like  += proposed[1];
+				} else {
+					// If we don't accept the proposed parameter,
+					// then reset the ppars to the original parameter
+					ppars[pari] = pars[pari];
+					out_prior += current[0];
+					out_like  += current[1];
+				}
+			//} else {
+			//	ppars[pari] = pars[pari];
+			//}
 
     }
 	}

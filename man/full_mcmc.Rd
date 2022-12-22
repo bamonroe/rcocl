@@ -15,7 +15,7 @@ full_mcmc(kernel_code, config, init, jump, dat)
 
 \item{jump}{The jump standard deviations}
 
-\item{dat}{cl_float precision data}
+\item{dat}{rtype precision data}
 }
 \description{
 Gather samples from _every_ chain

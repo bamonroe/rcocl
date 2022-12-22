@@ -26,6 +26,12 @@ code_creator <- function(config, kernel_code, npar, dat, algo) {
     kernel_code <- get_file(kernel_code)
   }
 
+
+  # Get the mhmc or gibbs file
+  fname <- system.file(package = "rcocl", paste0("dists.c"))
+  dists  <- readLines(fname)
+  dists  <- paste(dists, collapse = "\n")
+
   # Generate the kernel code
   code <- c(
     # Make define statements
@@ -135,7 +141,7 @@ gpu_mcmc <- function(
   )
 
   samples <- as.data.frame(out)
-  cn <- c("posterior", "chain", "iter", "arate")
+  cn <- c("posterior", "chain", "iter")
   cn <- c(cn, paste0("theta", seq_len(npar)))
   colnames(samples) <- cn
 

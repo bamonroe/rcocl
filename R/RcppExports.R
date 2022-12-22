@@ -6,29 +6,8 @@
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param jump        The jump standard deviations
-#' @param dat         cl_float precision data
+#' @param dat         rtype precision data
 full_mcmc <- function(kernel_code, config, init, jump, dat) {
     .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
-}
-
-#' @title Parallel Tempering MCMC
-#' @param kernel_code The code for the kernel
-#' @param config      A list of configuration items
-#' @param init        The initial parameters
-#' @param jump        The jump standard deviations
-#' @param dat        Double precision data
-par_temp <- function(kernel_code, config, init, jump, dat) {
-    .Call('_rcocl_par_temp', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
-}
-
-#' @title Random Walk Maximize Posterior
-#' @param kernel_code The code for the kernel
-#' @param config      A list of configuration items
-#' @param init        The initial parameters
-#' @param jump        The jump standard deviations
-#' @param dat         cl_float precision data
-#' @param use_barker  use barker maximization
-max_post <- function(kernel_code, config, init, jump, dat, use_barker) {
-    .Call('_rcocl_max_post', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat, use_barker)
 }
 

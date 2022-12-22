@@ -25,42 +25,9 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
-// par_temp
-List par_temp(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
-RcppExport SEXP _rcocl_par_temp(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
-    Rcpp::traits::input_parameter< List >::type config(configSEXP);
-    Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
-    Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
-    Rcpp::traits::input_parameter< List >::type dat(datSEXP);
-    rcpp_result_gen = Rcpp::wrap(par_temp(kernel_code, config, init, jump, dat));
-    return rcpp_result_gen;
-END_RCPP
-}
-// max_post
-List max_post(String kernel_code, List config, NumericVector init, NumericVector jump, List dat, int use_barker);
-RcppExport SEXP _rcocl_max_post(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP, SEXP use_barkerSEXP) {
-BEGIN_RCPP
-    Rcpp::RObject rcpp_result_gen;
-    Rcpp::RNGScope rcpp_rngScope_gen;
-    Rcpp::traits::input_parameter< String >::type kernel_code(kernel_codeSEXP);
-    Rcpp::traits::input_parameter< List >::type config(configSEXP);
-    Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
-    Rcpp::traits::input_parameter< NumericVector >::type jump(jumpSEXP);
-    Rcpp::traits::input_parameter< List >::type dat(datSEXP);
-    Rcpp::traits::input_parameter< int >::type use_barker(use_barkerSEXP);
-    rcpp_result_gen = Rcpp::wrap(max_post(kernel_code, config, init, jump, dat, use_barker));
-    return rcpp_result_gen;
-END_RCPP
-}
 
 static const R_CallMethodDef CallEntries[] = {
     {"_rcocl_full_mcmc", (DL_FUNC) &_rcocl_full_mcmc, 5},
-    {"_rcocl_par_temp", (DL_FUNC) &_rcocl_par_temp, 5},
-    {"_rcocl_max_post", (DL_FUNC) &_rcocl_max_post, 6},
     {NULL, NULL, 0}
 };
 
