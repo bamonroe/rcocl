@@ -187,15 +187,11 @@ void fmcmc_calc(
 		}
 	}
 	// Update jump after the burn_sd
-	int sd_stop = config["sd_stop"];
-	if (iter > cfg.BURNSD && iter < sd_stop) {
+	int sd_stop  = config["sd_stop"];
+	int sd_every = config["sd_every"];
+	rtype sd_mult = config["sd_mult"];
 
-		if (avg_accept < .15) {
-			jump_mult = jump_mult * .95;
-		} else if (avg_accept > .5) {
-			jump_mult = jump_mult * 1.01;
-		}
-		jump_mult = 1;
+	if (iter >= cfg.BURNSD && iter < sd_stop && iter % sd_every == 0) {
 
 		rtype bvar, wvar, *jump_i;
 
@@ -244,9 +240,9 @@ void fmcmc_calc(
 					// Average the between and within variance
 					*jump_i = (bvar * bfactor) + (wvar * (1 - bfactor));
 					//*jump_i = bvar;
-					*jump_i = *jump_i / 2;
+					*jump_i = *jump_i * sd_mult;
 					// Adjust this by a scaling factor to keep acceptance rates in a good range
-					//*jump_i = *jump_i * (2.4 / sqrt(cfg.NPARS)) * jump_mult;
+					//*jump_i = *jump_i * (2.4 / sqrt(cfg.NPARS));
 
 					rm1_i++;
 					rm2_i++;
