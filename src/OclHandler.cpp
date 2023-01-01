@@ -5,32 +5,31 @@
 OclHandler::OclHandler(List &dev, String &code)
 {
 	// The current platform
-	List plat;
+	List plist;
 	// The vector of device numbers for this platform
 	std::vector<int> dnum;
 	// A struct to hold the info per-platform
 	ocl_pairs pair;
 
+
 	pairs = std::vector<ocl_pairs>(dev.length());
-
-
 
 	for (int i = 0; i < (int)dev.length(); i++)
 	{
-		plat = dev[i];
+		plist = dev[i];
 		// Get the platform number
-		pair.pnum = plat["plat_num"];
+		pair.pnum = plist["plat_num"];
 		// Get the vector of devices
-		pair.dnum.push_back(plat["dev_num"]);
+		pair.dnum.push_back(plist["dev_num"]);
 		// Get the number of wokers for each device
-		pair.work_items.push_back(plat["work_items"]);
+		pair.work_items.push_back(plist["work_items"]);
 		// Add to vector
 		pairs[i] = pair;
 
 		pair.dnum.clear();
 		pair.work_items.clear();
-
 	}
+
 	// Add the kernel code to the sources
 	std::string kcode = code.get_cstring();
 	sources.push_back({kcode.c_str(), kcode.length()});
@@ -43,6 +42,7 @@ OclHandler::OclHandler(List &dev, String &code)
 	}
 
 	// Initialize the all devs vector size
+	// This is the vector of devices we're compiling for, not all that exist
 	all_devs = std::vector<std::vector<cl::Device>>(pairs.size());
 	// Initialize the total work items to 0
 	totalwi = 0;
@@ -65,7 +65,7 @@ OclHandler::OclHandler(List &dev, String &code)
 		}
 
 		// Get the pointers to the devices we'll actually use
-		// And creat individual contexts with them
+		// And create individual contexts with them
 		int n, k, w;
 		for (int j = 0; j < (int)pairs[i].dnum.size(); j++)
 		{
@@ -85,12 +85,14 @@ OclHandler::OclHandler(List &dev, String &code)
 			contexts.push_back(
 				cl::Context({*devices[n]})
 			);
+
 			// Compile the program
 			programs.push_back(
 				cl::Program(
 					contexts[n],
 					sources)
 			);
+
 			int build_code = programs[n].build();
 			if (build_code != CL_SUCCESS)
 			{

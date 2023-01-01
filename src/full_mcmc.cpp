@@ -136,7 +136,8 @@ void fmcmc_calc(
 	std::vector<rtype> &m1,
 	std::vector<rtype> &m2,
 	rtype &jump_mult,
-	rtype &avg_accept
+	rtype &avg_accept,
+	List config
 ){
 
 	rtype *par_i, *rej_i;
@@ -186,7 +187,8 @@ void fmcmc_calc(
 		}
 	}
 	// Update jump after the burn_sd
-	if (iter > cfg.BURNSD) {
+	int sd_stop = config["sd_stop"];
+	if (iter > cfg.BURNSD && iter < sd_stop) {
 
 		if (avg_accept < .15) {
 			jump_mult = jump_mult * .95;
@@ -198,7 +200,7 @@ void fmcmc_calc(
 		rtype bvar, wvar, *jump_i;
 
 		// The fraction of the jump distribution given by between chain variance
-		rtype bfactor = 0.5;
+		rtype bfactor = config["bfactor"];
 
 		wic = 0;
 		for (int d = 0; d < ocl.ndev ; d++) {
@@ -398,7 +400,7 @@ NumericMatrix full_mcmc
 			*like_init  = -90000;
 			*prior_init = -10000;
 			// Set the initial RNG state to be equal to the work item index
-			*rng_init = (counter + 1) * 10 + (int)round(R::runif(0, 10)) ;
+			*rng_init = (counter + 1) * 10 + (cl_uint)round(R::runif(0, 10)) ;
 			// Initializing rejections at 0
 			*rej_init = 0.0;
 			// Increment pointers
@@ -476,7 +478,7 @@ NumericMatrix full_mcmc
 		ocl.finish();
 
 		// Calculate the jump distribution
-		fmcmc_calc(ll, prior, par, accepts, jvec, cfg, samples, iter, ocl, rm1, rm2, m1, m2, jump_mult, avg_accept);
+		fmcmc_calc(ll, prior, par, accepts, jvec, cfg, samples, iter, ocl, rm1, rm2, m1, m2, jump_mult, avg_accept, config);
 
 		// Collect the samples
 		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
