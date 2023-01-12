@@ -19,16 +19,19 @@ typedef struct pp {
 // From Xorshift RNGs
 // George Marsaglia
 rtype runif(state* s) {
-	uint x = s->x;
+	// uint in OpenCL is 32 bit
+	uint y = s->x;
 	// Note these are all prime
-	x ^= x << 13;
-	x ^= x >> 17;
-	x ^= x << 5;
+	y ^= y << 13;
+	y ^= y >> 17;
+	y ^= y << 15;
 	// The runif function self-updates the state
-	s->x = x;
-	// x is a uint, we want a double, so divide by the maximum uint
-	return((rtype) x / UINT_MAX);
+	s->x = y;
+	// x is a uint, we want a float, so divide by the maximum uint
+	rtype o = (y >> 8) * 0x1.0p-24;
+	return(o);
 };
+
 
 rtype dnorm(rtype x, rtype m, rtype s)
 {
