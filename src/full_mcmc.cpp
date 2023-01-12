@@ -95,6 +95,7 @@ void collect_samples(
 {
 	rtype *ll_p, *prior_p, *par_i;
 	int rnum = keep_row * cfg.POINTS;
+	int irow = 0;
 	// Assign the chosen pars to the full sample
 	for (int d = 0; d < ocl.ndev ; d++) {
 		ll_p    = ll.getv(d);
@@ -103,17 +104,18 @@ void collect_samples(
 
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
 			// First the posterior
-			samples.at(rnum + wi, 0) = *ll_p + *prior_p;
+			samples.at(rnum + irow, 0) = *ll_p + *prior_p;
 			// Second the chain
-			samples.at(rnum + wi, 1) = wi;
+			samples.at(rnum + irow, 1) = wi;
 			// Third the iteration
-			samples.at(rnum + wi, 2) = iter;
+			samples.at(rnum + irow, 2) = iter;
 
 			for (int p = 0; p < cfg.NPARS; p++) {
 				// Save the parameters
-				samples.at(rnum + wi, 3 + p) = *par_i;
+				samples.at(rnum + irow, 3 + p) = *par_i;
 				par_i++;
 			}
+			irow++;
 			ll_p++;
 			prior_p++;
 		}
@@ -239,10 +241,8 @@ void fmcmc_calc(
 
 					// Average the between and within variance
 					*jump_i = (bvar * bfactor) + (wvar * (1 - bfactor));
-					//*jump_i = bvar;
-					*jump_i = *jump_i * sd_mult;
 					// Adjust this by a scaling factor to keep acceptance rates in a good range
-					//*jump_i = *jump_i * (2.4 / sqrt(cfg.NPARS));
+					*jump_i = *jump_i * sd_mult;
 
 					rm1_i++;
 					rm2_i++;
