@@ -74,6 +74,10 @@ void kernel gibbs (
 
 			// Propose a new value for parameter 'pari'
       ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
+			while (!isfinite(ppars[pari])) {
+				ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
+			}
+
 
 			// Get the value of the propposed conditional posterior
 			@@function_name@@ (
@@ -82,6 +86,11 @@ void kernel gibbs (
 				pari,
 				@@fn_user_args@@
 			);
+
+			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
+				proposed[0] = -99999999;
+				proposed[1] = -99999999;
+			}
 
 			// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
 			final_proposed = proposed[0] + proposed[1];
