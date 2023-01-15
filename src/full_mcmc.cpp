@@ -64,8 +64,8 @@ void fmcmc_display(
 	}
 
 	int show_sd = config["show_sd"];
-	int iskip = config["skip"];
-	int ikeep = config["keep_every"];
+	int iskip   = config["skip"];
+	int ikeep   = config["keep_every"];
 
 	if (iter >= iskip && ((iter - iskip) % ikeep) == 0) {
 		Rcout  << "**iter: " << iter;
@@ -172,8 +172,8 @@ void fmcmc_calc(
 			for (int p = 0; p < cfg.NPARS; p++) {
 
 				// Winithin chain mean and variance
-				*rm1_i = *rm1_i * (iter / (iter + 1)) + (*par_i / (iter + 1));
-				*rm2_i = *rm2_i * (iter / (iter + 1)) + ((*par_i * *par_i) / (iter + 1));
+				*rm1_i = *rm1_i * ((iter - 1) / iter) + (*par_i / iter);
+				*rm2_i = *rm2_i * ((iter - 1) / iter) + ((*par_i * *par_i) / iter);
 
 				// Between chain mean and variance parameters
 				// Live mean algorithm
@@ -222,6 +222,8 @@ void fmcmc_calc(
 						Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
 						Rcout << "rm1: " << *rm1_i  << std::endl;
 						Rcout << "rm2: " << *rm2_i  << std::endl;
+						Rcout << "m1 " << m1.at(p) << std::endl;
+						Rcout << "m2 " << m2.at(p) << std::endl;
 						Rcout << "par(p) " << par.at(d, wi, p) << std::endl;
 						showme(ll, prior, par, jump, ocl, cfg, p);
 						std::exit(1);
@@ -231,8 +233,10 @@ void fmcmc_calc(
 						Rcout << "Non-finite between variance:" << std::endl;
 						Rcout << "d: " <<d << " wi: " << wi << " p: " << p  << std::endl;
 						Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
-						Rcout << "rm1 " << m1.at(p) << std::endl;
-						Rcout << "rm2 " << m2.at(p) << std::endl;
+						Rcout << "rm1 " << *rm1_i << std::endl;
+						Rcout << "rm2 " << *rm2_i << std::endl;
+						Rcout << "m1 " << m1.at(p) << std::endl;
+						Rcout << "m2 " << m2.at(p) << std::endl;
 						Rcout << "wvar(p) " << wvar << std::endl;
 
 						showme(ll, prior, par, jump, ocl, cfg, p);
@@ -283,9 +287,6 @@ NumericMatrix full_mcmc
 	int iskip = config["skip"];
 	// Which algorithm are we running
 	std::string algo = config["algo"];
-
-	// number of iterations
-	int niter = iskip + ikeep * draws;
 
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
@@ -450,7 +451,6 @@ NumericMatrix full_mcmc
 
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
-	int riter = 0;
 	int keep_row = 0;
 	// And loop through the iterations
 	ocl.finish();
@@ -460,7 +460,10 @@ NumericMatrix full_mcmc
 	uint64_t now1;
 	double diff = 0, n;
 
-	for (int iter = 0; iter < niter; iter++)
+	// number of iterations
+	int niter = iskip + ikeep * draws;
+
+	for (int iter = 1; iter <= niter; iter++)
 	{
 		// Run the kernel on all devices
 		ocl.run_kernel(algo);
@@ -468,7 +471,7 @@ NumericMatrix full_mcmc
 		ocl.read_buffer<Ovec<rtype>&>(prior,   0, 1, true);
 		ocl.read_buffer<Ovec<rtype>&>(ll,      1, 1, true);
 		ocl.read_buffer<Ovec<rtype>&>(par,     2, cfg.NPARS, true);
-		ocl.read_buffer<Ovec<cl_uint>&>(rng,     3, 1, true);
+		ocl.read_buffer<Ovec<cl_uint>&>(rng,   3, 1, true);
 		ocl.read_buffer<Ovec<rtype>&>(accepts, 5, 1, true);
 		// Kernel needs to have finished
 		ocl.finish();
@@ -479,7 +482,6 @@ NumericMatrix full_mcmc
 		// Collect the samples
 		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
 			collect_samples(ll, prior, par, cfg, samples, ocl, iter, keep_row);
-			riter = keep_row * cfg.POINTS;
 			keep_row++;
 		}
 
