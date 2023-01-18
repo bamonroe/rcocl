@@ -4,6 +4,10 @@
 #define ERF_A 0.147
 #define PI_A 4.330746751
 
+#define BETA_STOP 1.0e-7
+#define BETA_TINY 1.0e-30
+
+
 typedef float rtype;
 
 // I'm keeping this as a separate type for clarity
@@ -65,16 +69,73 @@ rtype rnorm(state* s, rtype mean, rtype sd)
 	return qnorm(ru, mean, sd);
 };
 
+// This is the regularized beta function, in log form
 rtype lbeta(rtype a, rtype b)
 {
+	// lgamma is a built-in for opencl
 	return lgamma(a) + lgamma(b) - lgamma(a + b);
 };
 
+// The log of the beta density function
 rtype ldbeta(rtype x, rtype a, rtype b)
 {
 	rtype den = log(powr((rtype)x, (rtype) (a - 1.0))) + log(powr((rtype)(1.0 - x), (rtype)(b - 1.0))) - lbeta(a, b);
 	return(den);
 };
+
+// The log of the beta density function
+rtype ldbeta_alt(rtype x, rtype m, rtype p)
+{
+	return(ldbeta(x, m * p, (1 - m) * p));
+};
+
+float pbeta(float x, float a, float b) {
+    if (x < 0.0 || x > 1.0) return 1.0/0.0;
+
+    /*The continued fraction converges nicely for x < (a+1)/(a+b+2)*/
+    if (x > (a + 1.0)/(a + b + 2.0)) {
+        return (1.0 - pbeta(b, a, 1.0 - x)); /*Use the fact that beta is symmetrical.*/
+    }
+
+    /*Find the first part before the continued fraction.*/
+    const float lbeta_ab = lgamma(a) + lgamma(b) - lgamma(a + b);
+    const float front = exp(log(x) * a + log(1.0 - x) * b - lbeta_ab) / a;
+
+    /*Use Lentz's algorithm to evaluate the continued fraction.*/
+    float f = 1.0, c = 1.0, d = 0.0;
+
+    int i, m;
+    for (i = 0; i <= 200; ++i) {
+        m = i / 2;
+
+        float numerator;
+        if (i == 0) {
+            numerator = 1.0; /*First numerator is 1.0.*/
+        } else if (i % 2 == 0) {
+            numerator = (m * (b - m) * x) / ((a + 2.0 * m - 1.0) * (a + 2.0 * m));  /* Even term. */
+        } else {
+            numerator = -((a + m) * (a + b + m) * x) / ((a + 2.0 * m) * (a + 2.0 * m + 1));  /* Odd term. */
+        }
+
+        /*Do an iteration of Lentz's algorithm.*/
+        d = 1.0 + numerator * d;
+        if (fabs(d) < BETA_TINY) d = BETA_TINY;
+        d = 1.0 / d;
+
+        c = 1.0 + numerator / c;
+        if (fabs(c) < BETA_TINY) c = BETA_TINY;
+
+        const float cd = c*d;
+        f *= cd;
+
+        /*Check for stop.*/
+        if (fabs(1.0 - cd) < BETA_STOP) {
+            return front * (f - 1.0);
+        }
+    }
+
+    return 1.0/0.0; /*Needed more loops, did not converge.*/
+}
 
 void norm_to_lnnorm(rtype m, rtype s, rtype* out)
 {
@@ -103,7 +164,7 @@ rtype dlnorm(rtype x, rtype m, rtype s)
 };
 
 // Inverse-Gamma density function
-rtype digamma(rtype x, rtype a, rtype b) {
+rtype ldigamma(rtype x, rtype a, rtype b) {
 	int sign;
 	rtype v = lgamma_r(a, &sign);
 	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
