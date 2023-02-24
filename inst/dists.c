@@ -3,6 +3,7 @@
 #define SQ2 1.4142135623731
 #define ERF_A 0.147
 #define PI_A 4.330746751
+#define PI2 6.283185
 
 #define BETA_STOP 1.0e-7
 #define BETA_TINY 1.0e-30
@@ -40,6 +41,11 @@ rtype runif(state* s) {
 rtype dnorm(rtype x, rtype m, rtype s)
 {
 	return exp(-.5 * pow((rtype)(x - m)/s, (rtype)2.0)) / (s * SQ2PI);
+};
+
+rtype ldnorm(rtype x, rtype m, rtype s)
+{
+	return -log(s) - .5 * log(PI2) - pow((rtype)(x - m), (rtype)2.0) / (2.0 * pow((rtype)s, (rtype)2.0));
 };
 
 rtype pnorm(rtype x, rtype m, rtype s)
