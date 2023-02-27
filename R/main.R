@@ -73,6 +73,11 @@ gpu_mcmc <- function(
   dat
 ) {
 
+  # The jump and init vectors need to be the same size
+  if (length(init) != length(jump)) {
+    stop("Initial parameters and Jump vector are not the same length")
+  }
+
   # Some terms are required in the config
   required_cfg <- c(
     "draws",   "fn",      "mcmc_runs",
