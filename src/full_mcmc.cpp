@@ -96,6 +96,7 @@ void collect_samples(
 	rtype *ll_p, *prior_p, *par_i;
 	int rnum = keep_row * cfg.POINTS;
 	int irow = 0;
+	int chain = 0;
 	// Assign the chosen pars to the full sample
 	for (int d = 0; d < ocl.ndev ; d++) {
 		ll_p    = ll.getv(d);
@@ -106,7 +107,7 @@ void collect_samples(
 			// First the posterior
 			samples.at(rnum + irow, 0) = *ll_p + *prior_p;
 			// Second the chain
-			samples.at(rnum + irow, 1) = wi;
+			samples.at(rnum + irow, 1) = chain;
 			// Third the iteration
 			samples.at(rnum + irow, 2) = iter;
 
@@ -118,6 +119,7 @@ void collect_samples(
 			irow++;
 			ll_p++;
 			prior_p++;
+			chain++;
 		}
 	}
 
