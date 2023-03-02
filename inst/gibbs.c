@@ -47,6 +47,9 @@ void kernel gibbs (
 	rtype aavg = 0;
 	rtype out_prior, out_like;
 
+	int accept_this = 0;
+	int badone = 0;
+
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is gibbs sampling with an embedded metropolis hastings algorithm
     // We do the embedded algorithm because we do not know if we can directly
@@ -59,6 +62,15 @@ void kernel gibbs (
     // Iterate through every parameter, in order, and calculate successive
     // conditional distribtuions
     for (int pari = 0; pari < NPAR; pari++) {
+
+			current[0]  = 0.0;
+			current[1]  = 0.0;
+			proposed[0] = 0.0;
+			proposed[1] = 0.0;
+
+			if (badone == 1 && pari > 0 && gid == 0) {
+				printf("par[%d]: %f\n", pari - 1, pars[pari - 1]);
+			}
 
 			// Get the current value of the conditional posterior
 			// first three args are mandatory:
@@ -78,7 +90,6 @@ void kernel gibbs (
 				ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
 			}
 
-
 			// Get the value of the propposed conditional posterior
 			@@function_name@@ (
 				proposed,
@@ -86,11 +97,6 @@ void kernel gibbs (
 				pari,
 				@@fn_user_args@@
 			);
-
-			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
-				proposed[0] = -99999999;
-				proposed[1] = -99999999;
-			}
 
 			// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
 			final_proposed = proposed[0] + proposed[1];
@@ -104,19 +110,31 @@ void kernel gibbs (
 			// And log it so we don't have to exponentiate the log-posterior
 			resolve = log(resolve);
 
-			if (ratio > resolve) {
+			accept_this = 0;
+			badone = 0;
+			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
+				accept_this = 0;
+				badone = 1;
+				if (gid == 0) {
+				  printf("Nonfinite par: %d\n", pari);
+				}
+			} else if (ratio > resolve) {
+				accept_this = 1;
+			}
+
+			if (accept_this == 1) {
 				// If we accept the proprosed parameter, then reset pars to reflect it
 				pars[pari] = ppars[pari];
 				// The rest of this is fluff
-				aavg += 1.0 / (MCMC_RUNS * NPAR);
+				aavg      += 1.0 / (MCMC_RUNS * NPAR);
 				out_prior += proposed[0];
 				out_like  += proposed[1];
 			} else {
 				// If we don't accept the proposed parameter,
 				// then reset the ppars to the original parameter
-				ppars[pari] = pars[pari];
-				out_prior += current[0];
-				out_like  += current[1];
+				ppars[pari]  = pars[pari];
+				out_prior   += current[0];
+				out_like    += current[1];
 			}
 
     }
