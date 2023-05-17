@@ -136,6 +136,9 @@ gpu_mcmc <- function(
   # Get the code
   code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
 
+  # We also want to pre-figure out the number of chains
+  config$chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
+
   # Collect the samples
   out <- full_mcmc(
     kernel_code = code,
