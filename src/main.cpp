@@ -135,21 +135,25 @@ void fmcmc_calc(
 	NumericMatrix &samples,
 	int iter,
 	OclHandler &ocl,
-	std::vector<std::vector<rtype>> &rm1,
-	std::vector<std::vector<rtype>> &rm2,
 	std::vector<rtype> &m1,
 	std::vector<rtype> &m2,
-	rtype &jump_mult,
 	rtype &avg_accept,
 	List config
 ){
 
 	rtype *par_i, *rej_i;
-	rtype *rm1_i, *rm2_i;
 
 	int rnum = iter * cfg.CHAINS;
 
-	// Set m1 and m2 to 0
+  // For variance I'm using the formula
+  // E(X^2) - E(X)^2
+  // E(X)   is m1
+  // E(X^2) is m2
+  // I could multiply this by CHAINS / (CHAINS - 1) for the degrees of
+  // freedom correction, but since I typically have CHAINS > 1000, this is
+  // a really small correction
+
+  // Set m1 and m2 to 0
 	std::fill(m1.begin(), m1.end(), 0);
 	std::fill(m2.begin(), m2.end(), 0);
 
@@ -162,20 +166,10 @@ void fmcmc_calc(
 		par_i   = odat.par.getv(d);
 		rej_i   = odat.accepts.getv(d);
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-			// Increment the work item counter
-			wic++;
-
-			rm1_i = rm1.at(wic).data();
-			rm2_i = rm2.at(wic).data();
-
 			avg_accept += *rej_i / cfg.CHAINS;
 			rej_i++;
 
 			for (int p = 0; p < cfg.NPARS; p++) {
-
-				// Winithin chain mean and variance
-				*rm1_i = *rm1_i * ((iter - 1) / iter) + (*par_i / iter);
-				*rm2_i = *rm2_i * ((iter - 1) / iter) + ((*par_i * *par_i) / iter);
 
 				// Between chain mean and variance parameters
 				// Live mean algorithm
@@ -185,75 +179,41 @@ void fmcmc_calc(
 
 				// Increment the iterators
 				par_i++;
-				rm1_i++;
-				rm2_i++;
 			}
 		}
 	}
 	// Update jump after the burn_sd
-	int sd_stop  = config["sd_stop"];
-	int sd_every = config["sd_every"];
+	int sd_stop   = config["sd_stop"];
 	rtype sd_mult = config["sd_mult"];
 
-	if (iter >= cfg.BURNSD && iter < sd_stop && iter % sd_every == 0) {
+	if (iter >= cfg.BURNSD && iter < sd_stop) {
 
-		rtype bvar, wvar, *jump_i;
-
-		// The fraction of the jump distribution given by between chain variance
-		rtype bfactor = config["bfactor"];
+		rtype bvar, *jump_i;
 
 		wic = 0;
 		for (int d = 0; d < ocl.ndev ; d++) {
 			jump_i = odat.jump.getv(d);
 			for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-				rm1_i = rm1.at(wic).data();
-				rm2_i = rm2.at(wic).data();
 				for (int p = 0; p < cfg.NPARS; p++) {
 					// Between_chain variance
 					bvar = m2.at(p) - (m1.at(p) * m1.at(p));
 					bvar = sqrt(bvar);
 
-					// Within_chain variance
-					wvar = *rm2_i - (*rm1_i * *rm1_i);
-					wvar = sqrt(wvar);
-
-					if (!std::isfinite(wvar)) {
-						Rcout << "Non-finite within variance:" << std::endl;
-						Rcout << "d: " <<d << " wi: " << wi << " p: " << p  << std::endl;
-						Rcout << "wvar: " << *rm2_i - (*rm1_i * *rm1_i) << std::endl;
-						Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
-						Rcout << "rm1: " << *rm1_i  << std::endl;
-						Rcout << "rm2: " << *rm2_i  << std::endl;
-						Rcout << "m1 " << m1.at(p) << std::endl;
-						Rcout << "m2 " << m2.at(p) << std::endl;
-						Rcout << "par(p) " << odat.par.at(d, wi, p) << std::endl;
-						showme(odat, ocl, cfg, p);
-						std::exit(1);
-					}
-
 					if (!std::isfinite(bvar)) {
 						Rcout << "Non-finite between variance:" << std::endl;
 						Rcout << "d: " <<d << " wi: " << wi << " p: " << p  << std::endl;
 						Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
-						Rcout << "rm1 " << *rm1_i << std::endl;
-						Rcout << "rm2 " << *rm2_i << std::endl;
 						Rcout << "m1 " << m1.at(p) << std::endl;
 						Rcout << "m2 " << m2.at(p) << std::endl;
-						Rcout << "wvar(p) " << wvar << std::endl;
 
 						showme(odat, ocl, cfg, p);
 						std::exit(1);
 					}
 
-					// Average the between and within variance
-					*jump_i = (bvar * bfactor) + (wvar * (1 - bfactor));
 					// Adjust this by a scaling factor to keep acceptance rates in a good range
-					*jump_i = *jump_i * sd_mult;
+					*jump_i = bvar * sd_mult;
 
-					rm1_i++;
-					rm2_i++;
 					jump_i++;
-					//Rcout << var << std::endl;
 				}
 				wic++;
 			}
@@ -396,6 +356,9 @@ Odata ocl_setup(
 	// Write the rejection buffer
 	ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 5, 1, true);
 
+	// Make sure everything is synced at this point
+	ocl.finish();
+
 	return odat;
 }
 
@@ -460,30 +423,13 @@ NumericMatrix full_mcmc
 	int extra_cols = 3;
 	NumericMatrix samples(draws * cfg.CHAINS, cfg.NPARS + extra_cols);
 
-	// Within chain variance
-	std::vector<std::vector<rtype>> rm1;
-	std::vector<std::vector<rtype>> rm2;
-
-	// Filly with vectors of zeros
-	std::vector<rtype> zeros(cfg.NPARS);
-	std::fill(zeros.begin(), zeros.end(), 0.0);
-	for (int i = 0; i < cfg.CHAINS; i++) {
-		rm1.push_back(zeros);
-		rm2.push_back(zeros);
-	}
-
 	// Between chain variance
 	std::vector<rtype> m1(cfg.NPARS);
 	std::vector<rtype> m2(cfg.NPARS);
 
-	rtype jump_mult = 1.0;
 	rtype avg_accept = 1.0;
 
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
-
-	// And loop through the iterations
-	ocl.finish();
-
 
 	for (int iter = 1; iter <= niter; iter++)
 	{
@@ -499,7 +445,7 @@ NumericMatrix full_mcmc
 		ocl.finish();
 
 		// Calculate the jump distribution
-		fmcmc_calc(odat, cfg, samples, iter, ocl, rm1, rm2, m1, m2, jump_mult, avg_accept, config);
+		fmcmc_calc(odat, cfg, samples, iter, ocl, m1, m2, avg_accept, config);
 
 		// Collect the samples
 		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
