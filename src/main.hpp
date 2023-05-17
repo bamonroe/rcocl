@@ -12,6 +12,11 @@ typedef NumericMatrix nmat;
 template <typename T> class Ovec;
 class OclHandler;
 
+uint64_t timeSinceEpochMillisec() {
+  using namespace std::chrono;
+  return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
+
 struct bconf
 {
 	int NPARS;
