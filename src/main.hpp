@@ -35,6 +35,11 @@ struct ocl_pairs
 	std::vector<int> work_items;
 };
 
+struct buffer_parameters {
+  int  nelem;
+  bool times_wi;
+};
+
 class OclHandler {
 	private:
 		std::vector<ocl_pairs>               pairs;
@@ -42,6 +47,7 @@ class OclHandler {
 		std::vector<std::vector<cl::Device>> all_devs;
 		std::vector<cl::Device*>             devices;
 		cl::Program::Sources                 sources;
+		std::vector<buffer_parameters>       buf_params;
 		int buf_num;
 
 		// Functions to get pointers dynamically
@@ -91,13 +97,23 @@ class OclHandler {
 					cl::Buffer(this->contexts[d], cl_mem, nelem * size * twi)
 				);
 			}
+
+      // Saving the buffer parameters for reading/writing
+      buffer_parameters bp = {
+        nelem,
+        times_wi
+      };
+      this->buf_params.push_back(bp);
 		}
 
 		template <typename T>
-		void read_buffer(T out, int bnum, int nelem, bool times_wi)
+		void read_buffer(T out, int bnum)
 		{
 			// Some are ints, some are doubles
 			int size = get_size(out);
+
+      int nelem     = this->buf_params[bnum].nelem;
+      bool times_wi = this->buf_params[bnum].times_wi;
 
 			int twi;
 			for (int d = 0; d < this->ndev; d++)
@@ -113,10 +129,14 @@ class OclHandler {
 		}
 
 		template <typename T>
-		void write_buffer(T in, int bnum, int nelem, bool times_wi)
+		void write_buffer(T in, int bnum)
 		{
 			// Some are ints, some are doubles
 			int size = get_size(in);
+
+      int nelem     = this->buf_params[bnum].nelem;
+      bool times_wi = this->buf_params[bnum].times_wi;
+
 			int twi;
 			for (int d = 0; d < this->ndev; d++)
 			{

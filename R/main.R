@@ -139,6 +139,13 @@ gpu_mcmc <- function(
   # We also want to pre-figure out the number of chains
   config$chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
 
+  # The names of the parameters
+  pnames <- names(init)
+  stat_names <- c()
+  for (pn in pnames) {
+    stat_names <- c(stat_names, paste0(pn, c("_m", "_s", "_a")))
+  }
+
   # Collect the samples
   out <- full_mcmc(
     kernel_code = code,
@@ -148,10 +155,11 @@ gpu_mcmc <- function(
     dat = dat
   )
 
-  samples <- as.data.frame(out)
-  cn <- c("posterior", "chain", "iter")
-  cn <- c(cn, paste0("theta", seq_len(npar)))
-  colnames(samples) <- cn
+  out[["stats"]] <- as.data.frame(out[["stats"]])
+  colnames(out[["stats"]]) <- c("iter", "posterior_m", "posterior_s", stat_names)
 
-  samples
+  out[["samples"]] <- as.data.frame(out[["samples"]])
+  colnames(out[["samples"]]) <- c("posterior", "chain", "iter", pnames)
+
+  out
 }

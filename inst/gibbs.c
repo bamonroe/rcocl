@@ -27,7 +27,13 @@ void kernel gibbs (
   // The jump vector for this model
   rtype jvec[NPAR];
   for (int i = 0; i < NPAR; i++) {
-    jvec[i] = jump[gid * NPAR + i];
+    jvec[i] = jump[i];
+  }
+
+  // The acceptance rate for each parameter
+  rtype avec[NPAR];
+  for (int i = 0; i < NPAR; i++) {
+    avec[i] = 0.0;
   }
 
   // Some algebra needs to happen to the proposed, so it happens here
@@ -115,18 +121,22 @@ void kernel gibbs (
 			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
 				accept_this = 0;
 				badone = 1;
+				ratio = 0.0;
 				if (gid == 0) {
 				  printf("Nonfinite par: %d\n", pari);
 				}
 			} else if (ratio > resolve) {
 				accept_this = 1;
+				ratio = exp(ratio);
+				// The acceptance ratio for this parameter
+				avec[pari] += ratio / MCMC_RUNS;
 			}
+
 
 			if (accept_this == 1) {
 				// If we accept the proprosed parameter, then reset pars to reflect it
 				pars[pari] = ppars[pari];
 				// The rest of this is fluff
-				aavg      += 1.0 / (MCMC_RUNS * NPAR);
 				out_prior += proposed[0];
 				out_like  += proposed[1];
 			} else {
@@ -143,14 +153,13 @@ void kernel gibbs (
   // reset the state
   rng_state[gid] = s.x;
 
-  // Record the latest parameters
+  // Record the latest parameters and acceptance ratio
   for (int i = 0; i < NPAR; i++) {
     par[gid * NPAR + i] = pars[i];
+    accept[gid * NPAR + i] = avec[i];
   }
 
   // Record the prior and likelihood separately
   prior_out[gid] = out_prior;
   like_out[gid]  = out_like;
-	// Record the average acceptance rate
-  accept[gid]    = aavg;
 }

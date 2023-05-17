@@ -25,7 +25,7 @@ BEGIN_RCPP
 END_RCPP
 }
 // full_mcmc
-NumericMatrix full_mcmc(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
+List full_mcmc(String kernel_code, List config, NumericVector init, NumericVector jump, List dat);
 RcppExport SEXP _rcocl_full_mcmc(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP jumpSEXP, SEXP datSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;

@@ -51,27 +51,22 @@ void showme(
 }
 
 void fmcmc_display(
-  Odata &odat,
+  NumericMatrix &stats,
 	bconf &cfg,
 	int iter,
-	List config,
-	rtype &avg_accept
+	List config
 ) {
-
-	std::vector<rtype> drow(cfg.NPARS + 1);
-	// The posterior
-	drow.at(0) = odat.ll.at(0) + odat.prior.at(0);
-
-	rtype *par_i;
-	par_i   = odat.par.getv(0);
-	for (int p = 0; p < cfg.NPARS; p++) {
-		drow.at(p + 1) = *par_i;
-		par_i++;
-	}
 
 	int show_sd = config["show_sd"];
 	int iskip   = config["skip"];
 	int ikeep   = config["keep_every"];
+
+  int im1 = iter - 1;
+	// The posterior
+  rtype post   = stats.at(im1, 1);
+  rtype par    = stats.at(im1, 3 + 3 * show_sd);
+  rtype sd     = stats.at(im1, 3 + 3 * show_sd + 1);
+  rtype accept = stats.at(im1, 3 + 3 * show_sd + 2);
 
 	if (iter >= iskip && ((iter - iskip) % ikeep) == 0) {
 		Rcout  << "**iter: " << iter;
@@ -80,10 +75,10 @@ void fmcmc_display(
 	}
 
 	Rcout
-	<< " \tpost: "   << drow.at(0)
-	<< " \tpar["     << show_sd << "]: " << drow.at(show_sd + 1)
-	<< " \tsd["      << show_sd << "]: " << odat.jump.at(0, 0, show_sd)
-	<< " \taccept: " << avg_accept
+	<< " \tpost: "   << post
+	<< " \tpar["     << show_sd << "]: " << par
+	<< " \tsd["      << show_sd << "]: " << sd
+	<< " \taccept: " << accept
 	<< std::endl;
 
 }
@@ -135,13 +130,14 @@ void fmcmc_calc(
 	NumericMatrix &samples,
 	int iter,
 	OclHandler &ocl,
+  NumericMatrix &stats,
 	std::vector<rtype> &m1,
 	std::vector<rtype> &m2,
-	rtype &avg_accept,
+	std::vector<rtype> &a1,
 	List config
 ){
 
-	rtype *par_i, *rej_i;
+	rtype *par_i, *rej_i, *prior_i, *like_i;
 
 	int rnum = iter * cfg.CHAINS;
 
@@ -156,18 +152,28 @@ void fmcmc_calc(
   // Set m1 and m2 to 0
 	std::fill(m1.begin(), m1.end(), 0);
 	std::fill(m2.begin(), m2.end(), 0);
+	std::fill(a1.begin(), a1.end(), 0);
 
-	// Reset to 0
-	avg_accept = 0;
+  // Average posterior
+  rtype post0 = 0;
+  rtype post1 = 0;
+  rtype post2 = 0;
 
 	// Work item counter
 	int wic = -1;
 	for (int d = 0; d < ocl.ndev ; d++) {
 		par_i   = odat.par.getv(d);
 		rej_i   = odat.accepts.getv(d);
+		prior_i = odat.prior.getv(d);
+		like_i  = odat.ll.getv(d);
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-			avg_accept += *rej_i / cfg.CHAINS;
-			rej_i++;
+
+      post0  = (*prior_i + *like_i);
+      post1 += post0 / cfg.CHAINS;
+      post2 += (post0 * post0) / cfg.CHAINS;
+
+      prior_i++;
+      like_i++;
 
 			for (int p = 0; p < cfg.NPARS; p++) {
 
@@ -176,51 +182,62 @@ void fmcmc_calc(
 				m1.at(p) += *par_i / cfg.CHAINS;
 				// Live variance
 				m2.at(p) += (*par_i * *par_i) / cfg.CHAINS;
+				// Live mean algorithm
+				a1.at(p) += *rej_i / cfg.CHAINS;
 
 				// Increment the iterators
 				par_i++;
+        rej_i++;
 			}
 		}
 	}
+
 	// Update jump after the burn_sd
 	int sd_stop   = config["sd_stop"];
 	rtype sd_mult = config["sd_mult"];
+  rtype bvar, *jump_i;
+
+  int im1 = iter - 1;
+  // Save the iteration
+  stats.at(im1, 0) = iter;
+  // Save the average posterior
+  stats.at(im1, 1) = post1;
+  stats.at(im1, 2) = sqrt(post2 - (post1 * post1));
+
+  for (int p = 0; p < cfg.NPARS; p++) {
+    // Between_chain variance
+    m2.at(p) -= (m1.at(p) * m1.at(p));
+    m2.at(p) = sqrt(m2.at(p));
+
+    // Save the mean of this parameter
+    stats.at(im1, 3 + p * 3) = m1.at(p);
+    // Save the standard dev of this parameter
+    stats.at(im1, 3 + p * 3 + 1) = m2.at(p);
+    // Save the acceptance rate of this parameter
+    stats.at(im1, 3 + p * 3 + 2) = a1.at(p);
+
+    if (!std::isfinite(bvar)) {
+      Rcout << "Non-finite between variance:" << std::endl;
+      Rcout << " p: " << p  << std::endl;
+      Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
+      Rcout << "m1 " << m1.at(p) << std::endl;
+      Rcout << "m2 " << m2.at(p) << std::endl;
+      showme(odat, ocl, cfg, p);
+      std::exit(1);
+    }
+  }
 
 	if (iter >= cfg.BURNSD && iter < sd_stop) {
-
-		rtype bvar, *jump_i;
-
-		wic = 0;
-		for (int d = 0; d < ocl.ndev ; d++) {
-			jump_i = odat.jump.getv(d);
-			for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-				for (int p = 0; p < cfg.NPARS; p++) {
-					// Between_chain variance
-					bvar = m2.at(p) - (m1.at(p) * m1.at(p));
-					bvar = sqrt(bvar);
-
-					if (!std::isfinite(bvar)) {
-						Rcout << "Non-finite between variance:" << std::endl;
-						Rcout << "d: " <<d << " wi: " << wi << " p: " << p  << std::endl;
-						Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
-						Rcout << "m1 " << m1.at(p) << std::endl;
-						Rcout << "m2 " << m2.at(p) << std::endl;
-
-						showme(odat, ocl, cfg, p);
-						std::exit(1);
-					}
-
-					// Adjust this by a scaling factor to keep acceptance rates in a good range
-					*jump_i = bvar * sd_mult;
-
-					jump_i++;
-				}
-				wic++;
-			}
-		}
-
+    for (int d = 0; d < ocl.ndev ; d++) {
+      jump_i = odat.jump.getv(d);
+      for (int p = 0; p < cfg.NPARS; p++) {
+        // Adjust this by a scaling factor to keep acceptance rates in a good range
+        *jump_i = m2.at(p) * sd_mult;
+        jump_i++;
+      }
+    }
 		// Write the jump buffer
-		ocl.write_buffer<Ovec<rtype>&>(odat.jump, 4, cfg.NPARS, true);
+		ocl.write_buffer<Ovec<rtype>&>(odat.jump, 4);
 		ocl.finish();
 	}
 }
@@ -242,13 +259,9 @@ Odata ocl_setup(
 	// Add column to hold the state for RNG
 	ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
 	// Add column for the standard deviation of the proposal distributions
-	ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, true);
-
+	ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
 	// Add column to hold the average rejection states
-	ocl.make_buffer<cl_uint>(CL_MEM_WRITE_ONLY, 1, true);
-	std::vector<rtype> wzeros(cfg.CHAINS);
-	std::fill(wzeros.begin(), wzeros.end(), 0.0);
-	ocl.write_buffer<rtype*>(wzeros.data(), ocl.bi(), 1, true);
+	ocl.make_buffer<cl_uint>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
 
 	// Write in the data
 	List ddat, idat;
@@ -265,7 +278,7 @@ Odata ocl_setup(
 		std::vector<rtype> sdvec (dvec.begin(), dvec.end());
 
 		ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, sdvec.size(), false);
-		ocl.write_buffer<rtype*>(sdvec.data(), ocl.bi(), dvec.length(), false);
+		ocl.write_buffer<rtype*>(sdvec.data(), ocl.bi());
 		ocl.finish();
 	}
 
@@ -273,14 +286,14 @@ Odata ocl_setup(
 		// Get the List item into vectors
 		ivec = idat.at(i);
 		ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
-		ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi(), ivec.length(), false);
+		ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi());
 	}
 
 	// Everything up to here needs to have finished
 	ocl.finish();
 
   // This struct will carry around these ovecs and be returned from this
-  // setup
+  // setup function
   Odata odat = {
 		// Set the array that will hold the prior
 		Ovec<rtype>(&ocl, 1),
@@ -291,31 +304,38 @@ Odata ocl_setup(
 		// The arrays for the RNG states
 		Ovec<cl_uint>(&ocl, 1),
 		// The arrays for the jumps
-		Ovec<rtype>(&ocl, cfg.NPARS),
+		Ovec<rtype>(&ocl, 1),
 		// The arrays for the rejection statistics
-		Ovec<rtype>(&ocl, 1)
+		Ovec<rtype>(&ocl, cfg.NPARS)
 	};
 
 	// Initialize the parameter vector
-	rtype *par_init, *like_init, *prior_init, *rej_init, *jump_init;
+	rtype   *prior_init, *like_init, *par_init, *jump_init, *rej_init;
 	cl_uint *rng_init;
 
 	int counter = 0;
 	// loop through all devices to initialize per-device
 	for (int d = 0; d < ocl.ndev; d++)
 	{
-		// Parameter
-		par_init   = odat.par.getv(d);
-		// likelihood
-		like_init  = odat.ll.getv(d);
 		// prior
 		prior_init = odat.prior.getv(d);
+		// likelihood
+		like_init  = odat.ll.getv(d);
+		// Parameter
+		par_init   = odat.par.getv(d);
 		// rng
 		rng_init   = odat.rng.getv(d);
-		// rng
+		// jump
 		jump_init  = odat.jump.getv(d);
 		// rejects
 		rej_init   = odat.accepts.getv(d);
+
+    // Loop through parameter-specific inits
+    for (int j = 0; j < cfg.NPARS; j++)
+    {
+      *jump_init = jump[j];
+      jump_init++;
+    }
 
 		// Loop through the work-items per device
 		for (int i = 0; i < ocl.work_items[d]; i++){
@@ -323,44 +343,42 @@ Odata ocl_setup(
 			for (int j = 0; j < cfg.NPARS; j++)
 			{
 				*par_init  = init[j];
-				*jump_init = jump[j];
+				*rej_init  = 0.0;
 				par_init++;
-				jump_init++;
+				rej_init++;
 			}
 			// Set prior and posterior to lowest possible values
 			*like_init  = -90000;
 			*prior_init = -10000;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (cl_uint)round(R::runif(0, 10)) ;
-			// Initializing rejections at 0
-			*rej_init = 0.0;
 			// Increment pointers
 			like_init++;
 			prior_init++;
 			rng_init++;
-			rej_init++;
 			counter++;
 		}
 	}
 
 	// Write the prior buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.prior,   0, 1, true);
+	ocl.write_buffer<Ovec<rtype>&>(odat.prior,   0);
 	// Write the likelihood buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.ll,      1, 1, true);
+	ocl.write_buffer<Ovec<rtype>&>(odat.ll,      1);
 	// Write the parameter buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.par,     2, cfg.NPARS, true);
+	ocl.write_buffer<Ovec<rtype>&>(odat.par,     2);
 	// Write the RNG states
-	ocl.write_buffer<Ovec<cl_uint>&>(odat.rng,   3, 1, true);
+	ocl.write_buffer<Ovec<cl_uint>&>(odat.rng,   3);
 	// Write the jump buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.jump,    4, cfg.NPARS, true);
+	ocl.write_buffer<Ovec<rtype>&>(odat.jump,    4);
 	// Write the rejection buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 5, 1, true);
+	ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 5);
 
 	// Make sure everything is synced at this point
 	ocl.finish();
 
 	return odat;
 }
+
 
 //' @title Gather samples from _every_ chain
 //' @param kernel_code The code for the kernel
@@ -369,7 +387,7 @@ Odata ocl_setup(
 //' @param jump        The jump standard deviations
 //' @param dat         rtype precision data
 // [[Rcpp::export]]
-NumericMatrix full_mcmc
+List full_mcmc
 (
 	String kernel_code,
 	List config,
@@ -423,11 +441,21 @@ NumericMatrix full_mcmc
 	int extra_cols = 3;
 	NumericMatrix samples(draws * cfg.CHAINS, cfg.NPARS + extra_cols);
 
+  // Sum statistics
+  // Extra cols:
+  //  iteration
+  //  posterior
+  //  posterior standard deviation
+  // Cols:
+  //  mean parameter
+  //  mean standard deviation
+  //  mean acceptance
+	NumericMatrix stats(niter, 3 * cfg.NPARS + 3);
+
 	// Between chain variance
 	std::vector<rtype> m1(cfg.NPARS);
 	std::vector<rtype> m2(cfg.NPARS);
-
-	rtype avg_accept = 1.0;
+	std::vector<rtype> a1(cfg.NPARS);
 
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
@@ -436,16 +464,15 @@ NumericMatrix full_mcmc
 		// Run the kernel on all devices
 		ocl.run_kernel(algo);
 		// Read result from GPU to here
-		ocl.read_buffer<Ovec<rtype>&>(odat.prior,   0, 1, true);
-		ocl.read_buffer<Ovec<rtype>&>(odat.ll,      1, 1, true);
-		ocl.read_buffer<Ovec<rtype>&>(odat.par,     2, cfg.NPARS, true);
-		ocl.read_buffer<Ovec<cl_uint>&>(odat.rng,   3, 1, true);
-		ocl.read_buffer<Ovec<rtype>&>(odat.accepts, 5, 1, true);
+		ocl.read_buffer<Ovec<rtype>&>(odat.prior,   0);
+		ocl.read_buffer<Ovec<rtype>&>(odat.ll,      1);
+		ocl.read_buffer<Ovec<rtype>&>(odat.par,     2);
+		ocl.read_buffer<Ovec<rtype>&>(odat.accepts, 5);
 		// Kernel needs to have finished
 		ocl.finish();
 
 		// Calculate the jump distribution
-		fmcmc_calc(odat, cfg, samples, iter, ocl, m1, m2, avg_accept, config);
+		fmcmc_calc(odat, cfg, samples, iter, ocl, stats, m1, m2, a1, config);
 
 		// Collect the samples
 		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
@@ -454,7 +481,7 @@ NumericMatrix full_mcmc
 		}
 
 		// Display some information
-		fmcmc_display(odat, cfg, iter, config, avg_accept);
+		fmcmc_display(stats, cfg, iter, config);
 		ocl.finish();
 
 		// Collect iteration times
@@ -469,5 +496,8 @@ NumericMatrix full_mcmc
 	Rcout << "Average time per iteration: " << avg_time << "ms" <<std::endl;
 	Rcout << "Total iteration time:       " << avg_time * niter / 1000 << "s" <<std::endl;
 
-	return samples;
+  return List::create(
+    Named("samples") = samples,
+    Named("stats")   = stats
+  );
 };
