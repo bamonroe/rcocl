@@ -228,24 +228,16 @@ class Ovec {
 	}
 };
 
-struct mbvec {
-	Ovec<int> mb;
-	Ovec<int> bm;
+class Stats {
+  private:
+    int index;
+    std::vector<rtype> buffer;
+    std::vector<std::vector<rtype>> data;
+	public:
+    int nrows;
+    int ncols;
+    Stats(int ncol);
+    void add(rtype val);
+    rtype get(int col);
+    NumericMatrix to_mat();
 };
-
-void pt_calc(
-	Ovec<rtype> &ll,
-	Ovec<rtype> &prior,
-	Ovec<rtype> &par,
-	Ovec<rtype> &beta,
-	std::vector<rtype> &beta_vec,
-	std::vector<rtype> &beta_rrate,
-	NumericMatrix &beta_samples,
-	NumericMatrix &beta_r_samples,
-	bconf &cfg,
-	NumericMatrix &samples,
-	int iter,
-	mbvec &mbv,
-	std::vector<rtype> &jump,
-	OclHandler &ocl
-);

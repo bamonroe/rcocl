@@ -51,9 +51,9 @@ void showme(
 }
 
 void fmcmc_display(
-  NumericMatrix &stats,
+  Stats &stats,
 	bconf &cfg,
-	int iter,
+  int iter,
 	List config
 ) {
 
@@ -61,12 +61,11 @@ void fmcmc_display(
 	int iskip   = config["skip"];
 	int ikeep   = config["keep_every"];
 
-  int im1 = iter - 1;
 	// The posterior
-  rtype post   = stats.at(im1, 1);
-  rtype par    = stats.at(im1, 3 + 3 * show_sd);
-  rtype sd     = stats.at(im1, 3 + 3 * show_sd + 1);
-  rtype accept = stats.at(im1, 3 + 3 * show_sd + 2);
+  rtype post   = stats.get(1);
+  rtype par    = stats.get(3 + 3 * show_sd);
+  rtype sd     = stats.get(3 + 3 * show_sd + 1);
+  rtype accept = stats.get(3 + 3 * show_sd + 2);
 
 	if (iter >= iskip && ((iter - iskip) % ikeep) == 0) {
 		Rcout  << "**iter: " << iter;
@@ -130,7 +129,7 @@ void fmcmc_calc(
 	NumericMatrix &samples,
 	int iter,
 	OclHandler &ocl,
-  NumericMatrix &stats,
+  Stats &stats,
 	std::vector<rtype> &m1,
 	std::vector<rtype> &m2,
 	std::vector<rtype> &a1,
@@ -199,10 +198,10 @@ void fmcmc_calc(
 
   int im1 = iter - 1;
   // Save the iteration
-  stats.at(im1, 0) = iter;
+  stats.add(iter);
   // Save the average posterior
-  stats.at(im1, 1) = post1;
-  stats.at(im1, 2) = sqrt(post2 - (post1 * post1));
+  stats.add(post1);
+  stats.add(sqrt(post2 - (post1 * post1)));
 
   for (int p = 0; p < cfg.NPARS; p++) {
     // Between_chain variance
@@ -210,11 +209,11 @@ void fmcmc_calc(
     m2.at(p) = sqrt(m2.at(p));
 
     // Save the mean of this parameter
-    stats.at(im1, 3 + p * 3) = m1.at(p);
+    stats.add(m1.at(p));
     // Save the standard dev of this parameter
-    stats.at(im1, 3 + p * 3 + 1) = m2.at(p);
+    stats.add(m2.at(p));
     // Save the acceptance rate of this parameter
-    stats.at(im1, 3 + p * 3 + 2) = a1.at(p);
+    stats.add(a1.at(p));
 
     if (!std::isfinite(bvar)) {
       Rcout << "Non-finite between variance:" << std::endl;
@@ -450,7 +449,7 @@ List full_mcmc
   //  mean parameter
   //  mean standard deviation
   //  mean acceptance
-	NumericMatrix stats(niter, 3 * cfg.NPARS + 3);
+	Stats stats(3 * cfg.NPARS + 3);
 
 	// Between chain variance
 	std::vector<rtype> m1(cfg.NPARS);
@@ -459,8 +458,10 @@ List full_mcmc
 
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
-	for (int iter = 1; iter <= niter; iter++)
+  int iter = 1;
+  while (true) 
 	{
+
 		// Run the kernel on all devices
 		ocl.run_kernel(algo);
 		// Read result from GPU to here
@@ -490,6 +491,12 @@ List full_mcmc
 		n    = iter;
 		avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
 		now0 = now1;
+
+    iter++;
+    if (iter >= niter) {
+      break;
+    }
+
 	}
 
 	Rcout << "Done with iterations" << std::endl;
@@ -498,6 +505,6 @@ List full_mcmc
 
   return List::create(
     Named("samples") = samples,
-    Named("stats")   = stats
+    Named("stats")   = stats.to_mat()
   );
 };
