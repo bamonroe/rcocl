@@ -492,6 +492,8 @@ List full_mcmc
 		avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
 		now0 = now1;
 
+    stats.reg();
+
     iter++;
     if (iter >= niter) {
       break;

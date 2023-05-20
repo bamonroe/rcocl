@@ -1,3 +1,5 @@
+// [[Rcpp::depends(RcppArmadillo)]]
+#include <RcppArmadillo.h>
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
 using namespace Rcpp;
@@ -230,7 +232,11 @@ class Ovec {
 
 class Stats {
   private:
+    rtype last_lm;
+    int n;
     int index;
+    arma::vec lm_x;
+    arma::vec lm_y;
     std::vector<rtype> buffer;
     std::vector<std::vector<rtype>> data;
 	public:
@@ -240,4 +246,5 @@ class Stats {
     void add(rtype val);
     rtype get(int col);
     NumericMatrix to_mat();
+    int reg();
 };
