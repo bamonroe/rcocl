@@ -159,7 +159,7 @@ gpu_mcmc <- function(
   colnames(out[["stats"]]) <- c("iter", "posterior_m", "posterior_s", stat_names)
 
   out[["samples"]] <- as.data.frame(out[["samples"]])
-  colnames(out[["samples"]]) <- c("posterior", "chain", "iter", pnames)
+  colnames(out[["samples"]]) <- c("iter", "chain", "posterior", pnames)
 
   out
 }
