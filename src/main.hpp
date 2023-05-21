@@ -232,13 +232,17 @@ class Ovec {
 
 class Stats {
   private:
-    int bhat_sign;
+    int bhat_sign[2];
     int iter_min;
+    int collect_count;
+    int collect_threshold;
 
     int n;
     int index;
     arma::vec lm_x;
-    arma::vec lm_y;
+    arma::vec lm_y0;
+    arma::vec lm_y1;
+
     std::vector<rtype> buffer;
     std::vector<std::vector<rtype>> data;
 	public:
