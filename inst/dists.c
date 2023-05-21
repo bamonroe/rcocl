@@ -16,11 +16,6 @@ typedef struct state {
 	uint x;
 } state;
 
-typedef struct pp {
-	rtype prior;
-	rtype post;
-} pp;
-
 // From Xorshift RNGs
 // George Marsaglia
 rtype runif(state* s) {
@@ -36,7 +31,6 @@ rtype runif(state* s) {
 	rtype o = (y >> 8) * 0x1.0p-24;
 	return(o);
 };
-
 
 rtype dnorm(rtype x, rtype m, rtype s)
 {
