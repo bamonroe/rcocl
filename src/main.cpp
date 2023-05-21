@@ -226,7 +226,6 @@ void fmcmc_calc(
 	}
 
 	// Update jump after the burn_sd
-	int sd_stop   = config["sd_stop"];
 	rtype sd_mult = config["sd_mult"];
   rtype bvar, *jump_i;
 
@@ -478,7 +477,7 @@ List full_mcmc
   //  mean parameter
   //  mean standard deviation
   //  mean acceptance
-	Stats stats(3 * cfg.NPARS + 3);
+	Stats stats(config, 3 * cfg.NPARS + 3);
 
 	// Between chain variance
 	std::vector<rtype> m1(cfg.NPARS);
@@ -523,7 +522,7 @@ List full_mcmc
 		now0 = now1;
 
     if (stats.collect_signal == 0) {
-      stats.reg();
+      stats.check_collect();
     } else {
       citer++;
 			collect_samples(odat, config, samples, ocl, iter, citer, draws_collected);

@@ -234,8 +234,10 @@ class Stats {
   private:
     int bhat_sign[2];
     int iter_min;
-    int collect_count;
-    int collect_threshold;
+
+    bool auto_burn;
+    int  auto_lag;
+    rtype auto_sig;
 
     int n;
     int index;
@@ -245,12 +247,13 @@ class Stats {
 
     std::vector<rtype> buffer;
     std::vector<std::vector<rtype>> data;
+    void reg();
 	public:
     int collect_signal;
     int ncols;
-    Stats(int ncol);
+    Stats(List config, int ncol);
     void add(rtype val);
     rtype get(int col);
     NumericMatrix to_mat();
-    void reg();
+    void check_collect();
 };

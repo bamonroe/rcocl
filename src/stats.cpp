@@ -6,29 +6,55 @@
 #include "main.hpp"
 #endif
 
-Stats::Stats(int ncols)
+Stats::Stats(List config, int ncols)
 {
-  // Setting default to 100 rows
+  // If this is 1, start collecting samples
+  this->collect_signal = 0;
+
+  // Minimum number of iterations
+  int skip = config["skip"];
+
+  // Are we burning using the regression approach or with a set number of
+  // iterations
+  this->auto_burn = config["auto_burn"];
+  // How big is the regression lag
+  this->auto_lag  = config["auto_lag"];
+  // What significance level to use in the testing
+  this->auto_sig  = config["auto_sig"];
+
+  // How many columns are being used?
   this->ncols  = ncols;
-  this->index  = 0;
   this->buffer = std::vector<rtype>(ncols);
 
-  // How big is the regression lag
-  this->n = 100;
+  // Keep track of lots of things for the regression approach
+  this->index  = 0;
+
+  // Sign of the beta coefficient
   this->bhat_sign[0] = 0;
   this->bhat_sign[1] = 0;
 
-  this->iter_min  = this->n;
-  this->collect_signal = 0;
-  this->collect_count = 0;
-  this->collect_threshold = 10;
+  // Minimum number of iterations
+  this->iter_min = this->auto_burn ? std::max(this->auto_lag, skip) : skip;
 
-  this->lm_x  = arma::vec(this->n);
-  this->lm_y0 = arma::vec(this->n);
-  this->lm_y1 = arma::vec(this->n);
+  // Linear model vectors
+  this->lm_x  = arma::vec(this->auto_lag);
+  this->lm_y0 = arma::vec(this->auto_lag);
+  this->lm_y1 = arma::vec(this->auto_lag);
 
+  // Actual data being stored and saved
   std::vector<std::vector<rtype>> j;
   this->data = j;
+}
+
+void Stats::check_collect()
+{
+  if (this->auto_burn) {
+    this->reg();
+  } else {
+    // If we're not auto-burning, then after the minimum iterations are met,
+    // start collecting
+    this->collect_signal = this->data.size() < this->iter_min ? 0 : 1;
+  }
 }
 
 void Stats::add(rtype val)
@@ -65,21 +91,20 @@ NumericMatrix Stats::to_mat()
 
 void Stats::reg()
 {
-
   // Some early returns to avoid computation
   if (this->collect_signal == 1) {
     return;
   }
   int iter = this->data.size();
-  // We don't do regression unless we have more than 100 elements
-  if (iter < this->n) return;
+  // We don't do regression unless we have more than auto_lag elements
+  if (iter < this->auto_lag) return;
 
-
+  // We're regressing 2 terms against iterations
   int term0 = 1;
   int term1 = 2;
 
-  if (iter == this->n) {
-    for (int i = 0; i < this->n; i++) {
+  if (iter == this->auto_lag) {
+    for (int i = 0; i < this->auto_lag; i++) {
       this->lm_y0.at(i) = this->data.at(i).at(term0);
       this->lm_y1.at(i) = this->data.at(i).at(term1);
       this->lm_x.at(i) = i;
@@ -87,7 +112,7 @@ void Stats::reg()
   }
 
   // Fill in the new data, after much pain, I'm confident this is correct
-  int i = (iter - 1) % this->n;
+  int i = (iter - 1) % this->auto_lag;
   this->lm_y0.at(i) = this->data.at(iter - 1).at(term0);
   this->lm_y1.at(i) = this->data.at(iter - 1).at(term1);
   this->lm_x.at(i) = iter - 1;
@@ -100,13 +125,6 @@ void Stats::reg()
   arma::vec x2 = arma::pow(this->lm_x, 2.0);
   arma::vec y02 = arma::pow(this->lm_y0, 2.0);
   arma::vec y12 = arma::pow(this->lm_y1, 2.0);
-
-  rtype x2bar = arma::mean(x2);
-  rtype y02bar = arma::mean(y02);
-  rtype y12bar = arma::mean(y12);
-
-  rtype xy0bar = arma::mean(this->lm_x % this->lm_y0);
-  rtype xy1bar = arma::mean(this->lm_x % this->lm_y1);
 
   // The estimate of the coefficient on x
   arma::mat bhat00 = arma::cor(this->lm_x, this->lm_y0) * arma::stddev(this->lm_y0) / arma::stddev(this->lm_x);
@@ -123,10 +141,10 @@ void Stats::reg()
   arma::vec ehat1    = this->lm_y1 - ahat1 - bhat1 * this->lm_x;
 
   arma::vec ehat20 = arma::pow(ehat0, 2.0);
-  rtype ehat02     = arma::accu(ehat20) / ((rtype)n - 2.0);
+  rtype ehat02     = arma::accu(ehat20) / ((rtype)this->auto_lag - 2.0);
 
   ehat20           = arma::pow(ehat1, 2.0);
-  rtype ehat12     = arma::accu(ehat20) / ((rtype)n - 2.0);
+  rtype ehat12     = arma::accu(ehat20) / ((rtype)this->auto_lag - 2.0);
 
   arma::vec xmbar0 = this->lm_x - xbar;
   xmbar0           = arma::pow(xmbar0, 2.0);
@@ -144,8 +162,8 @@ void Stats::reg()
   rtype tval1 = std::abs(bhat1) / sb1;
 
   // The 2-sided probability of that value
-  rtype p0 = 0.5 * Rf_pt(tval0, this->n - 2, 0, 0);
-  rtype p1 = 0.5 * Rf_pt(tval1, this->n - 2, 0, 0);
+  rtype p0 = 0.5 * Rf_pt(tval0, this->auto_lag - 2, 0, 0);
+  rtype p1 = 0.5 * Rf_pt(tval1, this->auto_lag - 2, 0, 0);
 
   // What's the sign of this estimate
   int bh_positive[2] = {bhat0 > 0 ? 1 : 0, bhat1 > 0 ? 1 : 0};
@@ -159,11 +177,11 @@ void Stats::reg()
   this->bhat_sign[0] = bh_positive[0];
   this->bhat_sign[1] = bh_positive[1];
 
-  Rcout << "\tbhat0: " << bhat0 << " p0: " << p0 << std::endl;
-  Rcout << "\tbhat1: " << bhat1 << " p1: " << p1 << std::endl;
+  Rcout << "\tbhat0: " << bhat0 << "\tp0: " << p0 << std::endl;
+  Rcout << "\tbhat1: " << bhat1 << "\tp1: " << p1 << std::endl;
 
   // If the sign changed from the previous 
-  bool pbig  = p0 > 0.05 & p1 > 0.05;
+  bool pbig  = (p0 > this->auto_sig) & (p1 > this->auto_sig);
   bool signc = sign_change[0] & sign_change[1];
   signc = true;
   bool iterl = iter > this->iter_min;

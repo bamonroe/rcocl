@@ -79,10 +79,7 @@ gpu_mcmc <- function(
   }
 
   # Some terms are required in the config
-  required_cfg <- c(
-    "draws",   "fn",      "mcmc_runs",
-    "dlist",   "burn_sd", "keep_every",
-    "show_sd", "skip",    "algo")
+  required_cfg <- c("draws", "fn", "dlist", "algo")
   check <- ! required_cfg %in% names(config)
 
   if (any(check)) {
@@ -98,13 +95,13 @@ gpu_mcmc <- function(
   }
 
   # Some terms are forbidden in the config
-  required_cfg <- c("nrows", "npar")
-  if (any(names(config) %in% required_cfg)) {
+  forbidden_cfg <- c("nrows", "npar")
+  if (any(names(config) %in% forbidden_cfg)) {
     msg <- paste0("Some config items are forbidden:\n")
     msg <- paste0(
       msg,
       paste(
-        names(config)[names(config) %in% required_cfg],
+        names(config)[names(config) %in% forbidden_cfg],
         collapse = ",\n"
       )
     )
@@ -112,8 +109,13 @@ gpu_mcmc <- function(
   }
 
   # Some names for the function are impermissible
-  forbidden <- c("mhmc", "gibbs")
-  if (config$fn %in% forbidden)
+  forbidden_fname <- c(
+    "mhmc", "gibbs",
+    "state",
+    "dnorm", "ldnorm", "pnorm", "ierf", "qnorm", "rnorm",
+    "lbeta", "ldbeta", "ldbeta_alt", "pbeta", "norm_to_lnorm",
+    "dlnorm", "ldigamma")
+  if (config$fn %in% forbidden_fname)
     stop("You can't name your function mhmc or gibbs")
 
   # The initial paramters need to be a numeric vector
@@ -124,27 +126,30 @@ gpu_mcmc <- function(
     stop("All values of init need to be finite")
   }
 
+  # Some things are optional
+  config <- set_default(config, "show_sd",    0)
+  config <- set_default(config, "sd_mult",    1)
+  config <- set_default(config, "mcmc_runs",  1)
+  config <- set_default(config, "keep_every", 1)
+  config <- set_default(config, "skip",       100)
+  config <- set_default(config, "burn_sd",    1)
+  config <- set_default(config, "auto_burn",  TRUE)
+  config <- set_default(config, "auto_lag",   100)
+  config <- set_default(config, "auto_sig",   .05)
+  config <- set_default(config, "constants",  list())
+
   # Add a few extra items here and there
   # We need to know the number of parameters often
   npar <- length(init)
 
   # Some things need to be overwritten
   config$npar  <- npar
-  # Some things are optional
-  config <- set_default(config, "show_sd", 0)
-
-  # Get the code
-  code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
 
   # We also want to pre-figure out the number of chains
   config$chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
 
-  # The names of the parameters
-  pnames <- names(init)
-  stat_names <- c()
-  for (pn in pnames) {
-    stat_names <- c(stat_names, paste0(pn, c("_m", "_s", "_a")))
-  }
+  # Get the code
+  code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
 
   # Collect the samples
   out <- full_mcmc(
@@ -154,6 +159,13 @@ gpu_mcmc <- function(
     jump = jump,
     dat = dat
   )
+
+  # Name the output columns
+  pnames <- names(init)
+  stat_names <- c()
+  for (pn in pnames) {
+    stat_names <- c(stat_names, paste0(pn, c("_m", "_s", "_a")))
+  }
 
   out[["stats"]] <- as.data.frame(out[["stats"]])
   colnames(out[["stats"]]) <- c("iter", "posterior_m", "posterior_s", stat_names)
