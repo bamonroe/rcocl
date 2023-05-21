@@ -232,7 +232,9 @@ class Ovec {
 
 class Stats {
   private:
-    rtype last_lm;
+    int bhat_sign;
+    int iter_min;
+
     int n;
     int index;
     arma::vec lm_x;
@@ -240,11 +242,11 @@ class Stats {
     std::vector<rtype> buffer;
     std::vector<std::vector<rtype>> data;
 	public:
-    int nrows;
+    int collect_signal;
     int ncols;
     Stats(int ncol);
     void add(rtype val);
     rtype get(int col);
     NumericMatrix to_mat();
-    int reg();
+    void reg();
 };

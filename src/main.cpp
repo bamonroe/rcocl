@@ -54,12 +54,21 @@ void fmcmc_display(
   Stats &stats,
 	bconf &cfg,
   int iter,
+  int citer,
 	List config
 ) {
 
 	int show_sd = config["show_sd"];
 	int iskip   = config["skip"];
-	int ikeep   = config["keep_every"];
+
+	// Number of iterations
+	int draws = config["draws"];
+	// Keep every ikeep iterations
+	int ikeep = config["keep_every"];
+  // The number of chains
+  int chains = config["chains"];
+  // The number of parameters
+  int npar = config["npar"];
 
 	// The posterior
   rtype post   = stats.get(1);
@@ -67,7 +76,7 @@ void fmcmc_display(
   rtype sd     = stats.get(3 + 3 * show_sd + 1);
   rtype accept = stats.get(3 + 3 * show_sd + 2);
 
-	if (iter >= iskip && ((iter - iskip) % ikeep) == 0) {
+	if (citer >= 0 & citer % ikeep == 0) {
 		Rcout  << "**iter: " << iter;
 	} else {
 		Rcout  << "@@iter: " << iter;
@@ -80,19 +89,46 @@ void fmcmc_display(
 	<< " \taccept: " << accept
 	<< std::endl;
 
+  if (stats.collect_signal > 0 & citer < 0) {
+    Rcout << "\n** Start Collecting\n" << std::endl;
+  }
+
+
 }
 
 void collect_samples(
   Odata &odat,
-	bconf &cfg,
+	List  &config,
 	NumericMatrix &samples,
 	OclHandler &ocl,
-	int iter,
-	int keep_row
+  int iter,
+	int citer,
+  int &draws_collected
 )
 {
+
+	// Number of iterations
+	int draws = config["draws"];
+	// Keep every ikeep iterations
+	int ikeep = config["keep_every"];
+  // The number of chains
+  int chains = config["chains"];
+  // The number of parameters
+  int npar = config["npar"];
+
+  // If we're not in an ikeep iteration, just skip ahead
+  if (citer % ikeep != 0) {
+    return;
+  }
+
+  // Incrememnt the number of draws collected;
+  draws_collected++;
+
 	rtype *ll_p, *prior_p, *par_i;
-	int rnum = keep_row * cfg.CHAINS;
+
+  // The row of the datset
+  int rnum = (citer / ikeep) * chains;
+
 	int irow = 0;
 	int chain = 0;
 	// Assign the chosen pars to the full sample
@@ -100,16 +136,14 @@ void collect_samples(
 		ll_p    = odat.ll.getv(d);
 		prior_p = odat.prior.getv(d);
 		par_i   = odat.par.getv(d);
-
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-			// First the posterior
-			samples.at(rnum + irow, 0) = *ll_p + *prior_p;
+			// First the iteration
+			samples.at(rnum + irow, 0) = iter;
 			// Second the chain
 			samples.at(rnum + irow, 1) = chain;
-			// Third the iteration
-			samples.at(rnum + irow, 2) = iter;
-
-			for (int p = 0; p < cfg.NPARS; p++) {
+			// Third the posterior
+			samples.at(rnum + irow, 2) = *ll_p + *prior_p;
+			for (int p = 0; p < npar; p++) {
 				// Save the parameters
 				samples.at(rnum + irow, 3 + p) = *par_i;
 				par_i++;
@@ -226,7 +260,7 @@ void fmcmc_calc(
     }
   }
 
-	if (iter >= cfg.BURNSD && iter < sd_stop) {
+	if (iter >= cfg.BURNSD && stats.collect_signal == 0) {
     for (int d = 0; d < ocl.ndev ; d++) {
       jump_i = odat.jump.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
@@ -347,8 +381,8 @@ Odata ocl_setup(
 				rej_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = -90000;
-			*prior_init = -10000;
+			*like_init  = 100 - FLT_MAX / 2;
+			*prior_init = 100 - FLT_MAX / 2;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (cl_uint)round(R::runif(0, 10)) ;
 			// Increment pointers
@@ -377,7 +411,6 @@ Odata ocl_setup(
 
 	return odat;
 }
-
 
 //' @title Gather samples from _every_ chain
 //' @param kernel_code The code for the kernel
@@ -422,10 +455,6 @@ List full_mcmc
 	double avg_time = 0, diff = 0, n;
 	uint64_t now0 = timeSinceEpochMillisec(), now1;
 
-	// We only keep a certain number of samples over all iterations. This
-	// keeps track of the number of samples that have been kept thus far.
-	int keep_row = 0;
-
 	// Now actually begin initializing the OpenCL stuff
 	// Get all platforms (devices)
 	OclHandler ocl(dlist, kernel_code);
@@ -456,6 +485,15 @@ List full_mcmc
 	std::vector<rtype> m2(cfg.NPARS);
 	std::vector<rtype> a1(cfg.NPARS);
 
+	// We only keep a certain number of samples over all iterations. This
+	// keeps track of the number of samples that have been kept thus far.
+	int keep_row = 0;
+
+  // This is the number of iterations from when the collect signal was given
+  int citer = -1;
+  // The number of draws we've collected thus far
+  int draws_collected = 0;
+
 	Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
   int iter = 1;
@@ -475,14 +513,6 @@ List full_mcmc
 		// Calculate the jump distribution
 		fmcmc_calc(odat, cfg, samples, iter, ocl, stats, m1, m2, a1, config);
 
-		// Collect the samples
-		if (iter > iskip && ((iter - iskip) % ikeep) == 0) {
-			collect_samples(odat, cfg, samples, ocl, iter, keep_row);
-			keep_row++;
-		}
-
-		// Display some information
-		fmcmc_display(stats, cfg, iter, config);
 		ocl.finish();
 
 		// Collect iteration times
@@ -492,12 +522,20 @@ List full_mcmc
 		avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
 		now0 = now1;
 
-    stats.reg();
+    if (stats.collect_signal == 0) {
+      stats.reg();
+    } else {
+      citer++;
+			collect_samples(odat, config, samples, ocl, iter, citer, draws_collected);
+    }
 
-    iter++;
-    if (iter >= niter) {
+		// Display some information
+		fmcmc_display(stats, cfg, iter, citer, config);
+
+    if (draws_collected == draws) {
       break;
     }
+    iter++;
 
 	}
 
