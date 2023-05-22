@@ -251,6 +251,9 @@ class Stats {
 	public:
     int collect_signal;
     int ncols;
+
+    rtype par_pred[3];
+
     Stats(List config, int ncol);
     void add(rtype val);
     rtype get(int col);

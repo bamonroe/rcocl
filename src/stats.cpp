@@ -40,6 +40,10 @@ Stats::Stats(List config, int ncols)
   this->lm_x  = arma::vec(this->auto_lag);
   this->lm_y0 = arma::vec(this->auto_lag);
   this->lm_y1 = arma::vec(this->auto_lag);
+  // Linear model predictions
+  this->par_pred[0] = 0;
+  this->par_pred[1] = 0;
+  this->par_pred[2] = 0;
 
   // Actual data being stored and saved
   std::vector<std::vector<rtype>> j;
@@ -176,6 +180,13 @@ void Stats::reg()
 
   this->bhat_sign[0] = bh_positive[0];
   this->bhat_sign[1] = bh_positive[1];
+
+  rtype pred0 = ahat0 + bhat0 * this->auto_lag / 2;
+  rtype pred1 = ahat1 + bhat1 * this->auto_lag / 2;
+
+  this->par_pred[0] = pred0 - 1.959964 * pred1;
+  this->par_pred[1] = pred0;
+  this->par_pred[2] = pred0 + 1.959964 * pred1;
 
   Rcout << "\tbhat0: " << bhat0 << "\tp0: " << p0 << std::endl;
   Rcout << "\tbhat1: " << bhat1 << "\tp1: " << p1 << std::endl;

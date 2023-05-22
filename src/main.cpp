@@ -90,7 +90,12 @@ void fmcmc_display(
 	<< std::endl;
 
   if (stats.collect_signal > 0 & citer < 0) {
-    Rcout << "\n** Start Collecting\n" << std::endl;
+    Rcout << "\n** Start Collecting" << std::endl;
+    Rcout <<   "** 95% Posterior Prediction (assuming normality):" << std::endl;
+    Rcout <<   "**          92.5%           Est.              97.5%" << std::endl;
+    Rcout <<   "** " << std::setw(14) << stats.par_pred[0] << " "
+                     << std::setw(14) << stats.par_pred[1] << " "
+                     << std::setw(14) << stats.par_pred[2] << "\n" << std::endl;
   }
 
 
