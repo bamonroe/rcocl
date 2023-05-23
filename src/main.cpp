@@ -77,16 +77,17 @@ void fmcmc_display(
   rtype accept = stats.get(3 + 3 * show_sd + 2);
 
 	if (citer >= 0 & citer % ikeep == 0) {
-		Rcout  << "**iter: " << iter;
+		Rcout  << "**";
 	} else {
-		Rcout  << "@@iter: " << iter;
+		Rcout  << "@@";
 	}
 
-	Rcout
-	<< " \tpost: "   << post
-	<< " \tpar["     << show_sd << "]: " << par
-	<< " \tsd["      << show_sd << "]: " << sd
-	<< " \taccept: " << accept
+  Rcout  
+  << "iter: "    << std::left << std::setw(6) << iter
+	<< " post: "   << std::left << std::setw(10) << post
+	<< " par["     << show_sd << "]: " << std::left << std::setw(10) << par
+	<< " sd["      << show_sd << "]: " << std::left << std::setw(10) << sd
+	<< " accept: " << std::left << std::setw(10) << accept
 	<< std::endl;
 
   if (stats.collect_signal > 0 & citer < 0) {
