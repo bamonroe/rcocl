@@ -285,7 +285,8 @@ Odata ocl_setup(
 	bconf         &cfg,
 	List          &dat,
 	NumericVector &init,
-	NumericVector &jump
+	NumericVector &jump,
+	IntegerVector &batches
 ) {
 
 	// Add the prior column
@@ -299,7 +300,13 @@ Odata ocl_setup(
 	// Add column for the standard deviation of the proposal distributions
 	ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
 	// Add column to hold the average rejection states
-	ocl.make_buffer<cl_uint>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
+	ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
+	// Add column to hold the batch infamtion
+	ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false);
+
+  // Batch vector and double/int data are constants, we can write them in now
+  std::vector<cl_uint> batch_vec(batches.begin(), batches.end());
+  ocl.write_buffer<cl_uint*>(batch_vec.data(), ocl.bi());
 
 	// Write in the data
 	List ddat, idat;
@@ -317,7 +324,6 @@ Odata ocl_setup(
 
 		ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, sdvec.size(), false);
 		ocl.write_buffer<rtype*>(sdvec.data(), ocl.bi());
-		ocl.finish();
 	}
 
 	for (int i = 0; i < idat.length(); i++) {
@@ -326,9 +332,6 @@ Odata ocl_setup(
 		ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
 		ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi());
 	}
-
-	// Everything up to here needs to have finished
-	ocl.finish();
 
   // This struct will carry around these ovecs and be returned from this
   // setup function
@@ -444,6 +447,9 @@ List full_mcmc
 	// Which algorithm are we running
 	std::string algo = config["algo"];
 
+  // The batches of parameters to run with gibbs
+  IntegerVector batches = config["batches"];
+
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
 	// The device number
@@ -464,7 +470,7 @@ List full_mcmc
 	// Get all platforms (devices)
 	OclHandler ocl(dlist, kernel_code);
 	// Initialize the buffers on the devices
-	Odata odat = ocl_setup(ocl, cfg, dat, init, jump);
+	Odata odat = ocl_setup(ocl, cfg, dat, init, jump, batches);
 
 	// Set the numeric vector that will hold all the samples
 	// Extra cols:

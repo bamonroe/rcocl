@@ -32,6 +32,18 @@ rtype runif(state* s) {
 	return(o);
 };
 
+rtype dunif(rtype x, rtype lower, rtype upper) {
+	rtype d = 1.0 / (upper - lower);
+	if (x >= lower && x <= upper) return(d);
+	return(0.0);
+}
+
+rtype ldunif(rtype x, rtype lower, rtype upper) {
+	rtype d = -log(upper - lower);
+	if (x >= lower && x <= upper) return(d);
+	return(-INFINITY);
+}
+
 rtype dnorm(rtype x, rtype m, rtype s)
 {
 	return exp(-.5 * pow((rtype)(x - m)/s, (rtype)2.0)) / (s * SQ2PI);

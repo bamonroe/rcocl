@@ -58,6 +58,7 @@ code_creator <- function(config, kernel_code, npar, dat, algo) {
   code
 }
 
+
 #' @title Run MCMC sampler on gpu
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
@@ -126,6 +127,10 @@ gpu_mcmc <- function(
     stop("All values of init need to be finite")
   }
 
+  # Add a few extra items here and there
+  # We need to know the number of parameters often
+  npar <- length(init)
+
   # Some things are optional
   config <- set_default(config, "show_sd",    0)
   config <- set_default(config, "sd_mult",    1)
@@ -137,10 +142,16 @@ gpu_mcmc <- function(
   config <- set_default(config, "auto_lag",   100)
   config <- set_default(config, "auto_sig",   .05)
   config <- set_default(config, "constants",  list())
+  config <- set_default(config, "batches",    rep(1, npar))
 
-  # Add a few extra items here and there
-  # We need to know the number of parameters often
-  npar <- length(init)
+  # Some optional things have requirements still
+  sbatch <- sum(config["batches"])
+  if (sbatch < npar) {
+    warning("The specified batches vector sums to less than the total number of parameters, appending '1' for missing batches")
+    config["batches"] <- c(config["batches"], rep(1, npar - sbatch))
+  } else if (sbatch > npar) {
+    stop("The specified batches vector sums to more than the number of parameters, you need to fix this.")
+  }
 
   # Some things need to be overwritten
   config$npar  <- npar
