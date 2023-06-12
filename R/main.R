@@ -1,7 +1,7 @@
 set_default <- function(cfg, name, value) {
   cn <- names(cfg)
   if (! name %in% cn) {
-    cfg[name] <- value
+    cfg[[name]] <- value
   }
   cfg
 }
@@ -25,7 +25,6 @@ code_creator <- function(config, kernel_code, npar, dat, algo) {
   if (file.exists(kernel_code)) {
     kernel_code <- get_file(kernel_code)
   }
-
 
   # Get the mhmc or gibbs file
   fname <- system.file(package = "rcocl", paste0("dists.c"))
@@ -145,22 +144,24 @@ gpu_mcmc <- function(
   config <- set_default(config, "batches",    rep(1, npar))
 
   # Some optional things have requirements still
-  sbatch <- sum(config["batches"])
+  sbatch <- sum(config[["batches"]])
   if (sbatch < npar) {
     warning("The specified batches vector sums to less than the total number of parameters, appending '1' for missing batches")
-    config["batches"] <- c(config["batches"], rep(1, npar - sbatch))
+    config[["batches"]] <- c(config["batches"], rep(1, npar - sbatch))
   } else if (sbatch > npar) {
     stop("The specified batches vector sums to more than the number of parameters, you need to fix this.")
   }
 
   # Some things need to be overwritten
   config$npar  <- npar
+  config$constants[["NBATCHES"]] <- length(config[["batches"]])
 
   # We also want to pre-figure out the number of chains
   config$chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
 
   # Get the code
   code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
+
 
   # Collect the samples
   out <- full_mcmc(

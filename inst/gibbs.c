@@ -55,6 +55,8 @@ void kernel gibbs (
 	rtype out_prior, out_like;
 
 	int accept_this = 0;
+	int pari = 0;
+	int bpars = 0;
 
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is gibbs sampling with an embedded metropolis hastings algorithm
@@ -67,7 +69,10 @@ void kernel gibbs (
 
     // Iterate through every parameter, in order, and calculate successive
     // conditional distribtuions
-    for (int pari = 0; pari < NPAR; pari++) {
+    for (int batch = 0; batch < NBATCHES; batch++) {
+
+			// The number of parameters in this batch
+			bpars = batches[batch];
 
 			current[0]  = 0.0;
 			current[1]  = 0.0;
@@ -83,13 +88,16 @@ void kernel gibbs (
 				current,
 				pars,
 				pari,
+				bpars,
 				@@fn_user_args@@
 			);
 
-			// Propose a new value for parameter 'pari'
-      ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
-			while (!isfinite(ppars[pari])) {
-				ppars[pari] = rnorm(&s, pars[pari], jvec[pari]);
+			// Propose new values for the parameters in this batch
+			for (int i = 0; i < bpars; i++) {
+				ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
+				while (!isfinite(ppars[pari + i])) {
+					ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
+				}
 			}
 
 			// Get the value of the propposed conditional posterior
@@ -97,6 +105,7 @@ void kernel gibbs (
 				proposed,
 				ppars,
 				pari,
+				bpars,
 				@@fn_user_args@@
 			);
 
@@ -112,21 +121,21 @@ void kernel gibbs (
 			// And log it so we don't have to exponentiate the log-posterior
 			resolve = log(resolve);
 
-			/*
 			if (
+				(
 				!isfinite(proposed[0]) || !isfinite(proposed[1]) ||
 				!isfinite(current[0]) || !isfinite(current[1])
+				) & (gid == 0)
 			) {
 				printf("Nonfinite chain %d, par %d, cp %f, cl %f, pp %f, pl %f\n",
-					 gid,
-					 pari,
-					 current[0],
-					 current[1],
-					 proposed[0],
-					 proposed[1]
+					gid,
+					pari,
+					current[0],
+					current[1],
+					proposed[0],
+					proposed[1]
 				);
 			}
-			*/
 
 			accept_this = 0;
 			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
@@ -140,20 +149,26 @@ void kernel gibbs (
 			}
 
 			if (accept_this == 1) {
-				// If we accept the proprosed parameter, then reset pars to reflect it
-				pars[pari] = ppars[pari];
+				// If we accept the proprosed parameters, then reset pars to reflect it
+				for (int i = 0; i < bpars; i++) {
+					pars[pari + i] = ppars[pari + i];
+				}
 				// The rest of this is fluff
 				out_prior += proposed[0];
 				out_like  += proposed[1];
 			} else {
-				// If we don't accept the proposed parameter,
-				// then reset the ppars to the original parameter
-				ppars[pari]  = pars[pari];
+				// If we don't accept the proposed parameters,
+				// then reset the ppars to the original parameters
+				for (int i = 0; i < bpars; i++) {
+					ppars[pari + i] = pars[pari + i];
+				}
 				out_prior   += current[0];
 				out_like    += current[1];
 			}
 
-    }
+			// increment pari for the number of parameters in this batch
+			pari += bpars;
+		}
 	}
 
   // reset the state

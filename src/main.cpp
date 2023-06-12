@@ -320,10 +320,11 @@ Odata ocl_setup(
 	for (int i = 0; i < ddat.length(); i++) {
 		// Get the List item into vectors
 		dvec = ddat[i];
-		std::vector<rtype> sdvec (dvec.begin(), dvec.end());
+		std::vector<rtype> double_vec (dvec.begin(), dvec.end());
 
-		ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, sdvec.size(), false);
-		ocl.write_buffer<rtype*>(sdvec.data(), ocl.bi());
+		ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, double_vec.size(), false);
+		ocl.write_buffer<rtype*>(double_vec.data(), ocl.bi());
+    ocl.finish();
 	}
 
 	for (int i = 0; i < idat.length(); i++) {
@@ -419,6 +420,7 @@ Odata ocl_setup(
 
 	return odat;
 }
+
 
 //' @title Gather samples from _every_ chain
 //' @param kernel_code The code for the kernel
