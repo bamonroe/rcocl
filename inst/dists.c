@@ -182,3 +182,18 @@ rtype ldigamma(rtype x, rtype a, rtype b) {
 	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
 	return(exp(out));
 }
+
+// Inverse-Chi2 densisty function
+float dinvchi2(float x, float v, float tau2) {
+	v = v / 2;
+	return(
+		pow((tau2 * v), v) / tgamma(v) * exp(-v * tau2 / x) / pow(x, (float)1.0 + v)
+	);
+}
+
+float ldinvchi2(float x, float v, float tau2) {
+	v = v / 2;
+	return(
+		v * (log(tau2) + log(v)) - lgamma(v) - v * tau2 / x - (1 + v) * log(x)
+	);
+}
