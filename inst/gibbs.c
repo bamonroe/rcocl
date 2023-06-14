@@ -144,14 +144,14 @@ void kernel gibbs (
 			} else if (ratio > resolve) {
 				accept_this = 1;
 				ratio = exp(ratio);
-				// The acceptance ratio for this parameter
-				avec[pari] += ratio / MCMC_RUNS;
 			}
 
 			if (accept_this == 1) {
 				// If we accept the proprosed parameters, then reset pars to reflect it
 				for (int i = 0; i < bpars; i++) {
 					pars[pari + i] = ppars[pari + i];
+					// The acceptance ratio for this batch
+					avec[pari + i] += ratio / MCMC_RUNS;
 				}
 				// The rest of this is fluff
 				out_prior += proposed[0];
