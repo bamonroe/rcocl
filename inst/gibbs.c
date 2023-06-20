@@ -95,9 +95,9 @@ void kernel gibbs (
 			// Propose new values for the parameters in this batch
 			for (int i = 0; i < bpars; i++) {
 				ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
-				while (!isfinite(ppars[pari + i])) {
-					ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
-				}
+				//while (!isfinite(ppars[pari + i])) {
+				//	ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
+				//}
 			}
 
 			// Get the value of the propposed conditional posterior
@@ -125,7 +125,7 @@ void kernel gibbs (
 				(
 				!isfinite(proposed[0]) || !isfinite(proposed[1]) ||
 				!isfinite(current[0]) || !isfinite(current[1])
-				) & (gid == 0)
+				) & (gid < 0)
 			) {
 				printf("Nonfinite chain %d, par %d, cp %f, cl %f, pp %f, pl %f\n",
 					gid,
@@ -169,6 +169,8 @@ void kernel gibbs (
 			// increment pari for the number of parameters in this batch
 			pari += bpars;
 		}
+
+
 	}
 
   // reset the state

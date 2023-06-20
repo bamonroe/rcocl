@@ -149,26 +149,25 @@ float pbeta(float x, float a, float b) {
     return 1.0/0.0; /*Needed more loops, did not converge.*/
 }
 
-void norm_to_lnnorm(rtype m, rtype s, rtype* out)
+void norm_to_lnnorm(rtype *m, rtype *s)
 {
-	rtype m2 = pown(m, 2);
-	rtype s2 = pown(s, 2);
+	// Squarring terms
+	rtype m2 = *m * *m;
+	rtype s2 = *s * *s;
 
-	out[0] = log(m2 / sqrt(m2 + s2));
-	out[1] = sqrt(log(1 + (s2 / m2)));
+	*m = log(m2 / sqrt(m2 + s2));
+	*s = sqrt(log(1 + (s2 / m2)));
 }
 
 // This is defined in terms of the mean and standard deviation of the log-normal distribution
 rtype dlnorm(rtype x, rtype m, rtype s)
 {
+	norm_to_lnnorm(&m, &s);
 
-	rtype p[2];
-	norm_to_lnnorm(m, s, p);
-
-	rtype o = (1 / (x * p[1] * SQ2PI));
-	rtype n = log(x) - p[0];
+	rtype o = (1 / (x * s * SQ2PI));
+	rtype n = log(x) - m;
 	n = -n * n;
-	n = exp(n / (2 * p[1] * p[1]));
+	n = exp(n / (2 * s * s));
 
 	o = o * n;
 
