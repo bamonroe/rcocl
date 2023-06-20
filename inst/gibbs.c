@@ -1,12 +1,13 @@
 void kernel gibbs (
   // first two args are mandatory
-  global   rtype* prior_out,
-  global   rtype* like_out,
-  global   rtype* par,
+  global   float* prior_out,
+  global   float* like_out,
+  global   float* par,
   global   uint*  rng_state,
-  constant rtype* jump,
-  global   rtype* accept,
+  constant float* jump,
+  global   float* accept,
   constant uint* batches,
+  constant uint* sample_type,
   // user args
 	@@def_user_args@@
 )
@@ -19,30 +20,30 @@ void kernel gibbs (
   };
 
   // The parameter vector for this model
-  rtype pars[NPAR], ppars[NPAR];
+  float pars[NPAR], ppars[NPAR];
   for (int i = 0; i < NPAR; i++) {
     pars[i]  = par[gid * NPAR + i];
     ppars[i] = pars[i];
   }
 
   // The jump vector for this model
-  rtype jvec[NPAR];
+  float jvec[NPAR];
   for (int i = 0; i < NPAR; i++) {
     jvec[i] = jump[i];
   }
 
   // The acceptance rate for each parameter
-  rtype avec[NPAR];
+  float avec[NPAR];
   for (int i = 0; i < NPAR; i++) {
     avec[i] = 0.0;
   }
 
   // Some algebra needs to happen to the proposed, so it happens here
-  rtype final_proposed, final_current, resolve, ratio;
+  float final_proposed, final_current, resolve, ratio;
 
   // Keep track of the proposed and current prior and posterior
-  rtype proposed[2];
-  rtype current[2] = {
+  float proposed[2];
+  float current[2] = {
     prior_out[gid],
     like_out[gid],
   };
@@ -51,12 +52,13 @@ void kernel gibbs (
   current[0] = isnan(current[0]) ? -FLT_MAX : current[0];
   current[1] = isnan(current[1]) ? -FLT_MAX : current[1];
 
-	rtype aavg = 0;
-	rtype out_prior, out_like;
+	float aavg = 0;
+	float out_prior, out_like;
 
 	int accept_this = 0;
 	int pari = 0;
-	int bpars = 0;
+	uint bpars = 0;
+	uint stype = 0;
 
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is gibbs sampling with an embedded metropolis hastings algorithm
@@ -73,94 +75,89 @@ void kernel gibbs (
 
 			// The number of parameters in this batch
 			bpars = batches[batch];
+			// The type of samling to be done
+			stype = sample_type[batch];
 
 			current[0]  = 0.0;
 			current[1]  = 0.0;
 			proposed[0] = 0.0;
 			proposed[1] = 0.0;
 
-			// Get the current value of the conditional posterior
-			// first three args are mandatory:
-			// - an array to store the values of the log-prior and log-likelihood
-			// - the parameters for the model
-			// - the index of the parameter that the conditional posterior is being sampled
-			@@function_name@@ (
-				current,
-				pars,
-				pari,
-				bpars,
-				@@fn_user_args@@
-			);
-
-			// Propose new values for the parameters in this batch
-			for (int i = 0; i < bpars; i++) {
-				ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
-				//while (!isfinite(ppars[pari + i])) {
-				//	ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
-				//}
-			}
-
-			// Get the value of the propposed conditional posterior
-			@@function_name@@ (
-				proposed,
-				ppars,
-				pari,
-				bpars,
-				@@fn_user_args@@
-			);
-
-			// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
-			final_proposed = proposed[0] + proposed[1];
-			final_current  = current[0]  + current[1];
-			// Take the difference
-			ratio   = final_proposed - final_current;
-			// Get the min BEFORE exponentiation to avoid overflow
-			ratio   = min((rtype) 0.0, ratio);
-			// Get a random uniform variable to resolve the jump
-			resolve = runif(&s);
-			// And log it so we don't have to exponentiate the log-posterior
-			resolve = log(resolve);
-
-			if (
-				(
-				!isfinite(proposed[0]) || !isfinite(proposed[1]) ||
-				!isfinite(current[0]) || !isfinite(current[1])
-				) & (gid < 0)
-			) {
-				printf("Nonfinite chain %d, par %d, cp %f, cl %f, pp %f, pl %f\n",
-					gid,
+			// Use the metropolis algorithm
+			if (stype == 0) {
+				// Get the current value of the conditional posterior
+				// first three args are mandatory:
+				// - an array to store the values of the log-prior and log-likelihood
+				// - the parameters for the model
+				// - the index of the parameter that the conditional posterior is being sampled
+				@@function_name@@ (
+					current,
+					pars,
 					pari,
-					current[0],
-					current[1],
-					proposed[0],
-					proposed[1]
+					bpars,
+					stype,
+					state &s,
+					@@fn_user_args@@
 				);
-			}
+				// Propose new values for the parameters in this batch
+				for (int i = 0; i < bpars; i++) {
+					ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
+				}
+				// Get the value of the propposed conditional posterior
+				@@function_name@@ (
+					proposed,
+					pars,
+					pari,
+					bpars,
+					stype,
+					state &s,
+					@@fn_user_args@@
+				);
+				// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
+				final_proposed = proposed[0] + proposed[1];
+				final_current  = current[0]  + current[1];
+				// Take the difference
+				ratio   = final_proposed - final_current;
+				// Get the min BEFORE exponentiation to avoid overflow
+				ratio   = min((float) 0.0, ratio);
+				// Get a random uniform variable to resolve the jump
+				resolve = runif(&s);
+				// And log it so we don't have to exponentiate the log-posterior ratio
+				resolve = log(resolve);
 
-			accept_this = 0;
-			if (!isfinite(proposed[0]) || !isfinite(proposed[1])) {
-				accept_this = 0;
-				ratio = 0.0;
-			} else if (ratio > resolve) {
-				accept_this = 1;
-				ratio = exp(ratio);
-			}
-
-			if (accept_this == 1) {
-				// If we accept the proprosed parameters, then reset pars to reflect it
+				if (isfinite(proposed[0]) && isfinite(proposed[1]) && ratio > resolve) {
+					// If we accept the proprosed parameters, then reset pars to reflect it
+					for (int i = 0; i < bpars; i++) {
+						pars[pari + i] = ppars[pari + i];
+						// The acceptance ratio for this batch
+						avec[pari + i] += exp(ratio) / MCMC_RUNS;
+					}
+					// The rest of this is fluff
+					out_prior += proposed[0];
+					out_like  += proposed[1];
+				} else {
+					// If we don't accept the proposed parameters,
+					// then reset the ppars to the original parameters
+					for (int i = 0; i < bpars; i++) {
+						ppars[pari + i] = pars[pari + i];
+					}
+					out_prior   += current[0];
+					out_like    += current[1];
+				}
+			} else {
+				// If we're sampling directly
+				@@function_name@@ (
+					proposed,
+					ppars,
+					pari,
+					bpars,
+					stype,
+					state &s,
+					@@fn_user_args@@
+				);
 				for (int i = 0; i < bpars; i++) {
 					pars[pari + i] = ppars[pari + i];
-					// The acceptance ratio for this batch
-					avec[pari + i] += ratio / MCMC_RUNS;
-				}
-				// The rest of this is fluff
-				out_prior += proposed[0];
-				out_like  += proposed[1];
-			} else {
-				// If we don't accept the proposed parameters,
-				// then reset the ppars to the original parameters
-				for (int i = 0; i < bpars; i++) {
-					ppars[pari + i] = pars[pari + i];
+					avec[pari + i] += 1.0;
 				}
 				out_prior   += current[0];
 				out_like    += current[1];
@@ -169,8 +166,6 @@ void kernel gibbs (
 			// increment pari for the number of parameters in this batch
 			pari += bpars;
 		}
-
-
 	}
 
   // reset the state
