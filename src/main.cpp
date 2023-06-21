@@ -286,7 +286,8 @@ Odata ocl_setup(
 	List          &dat,
 	NumericVector &init,
 	NumericVector &jump,
-	IntegerVector &batches
+	IntegerVector &batches,
+	IntegerVector &sampling_type
 ) {
 
 	// Add the prior column
@@ -301,12 +302,16 @@ Odata ocl_setup(
 	ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
 	// Add column to hold the average rejection states
 	ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
-	// Add column to hold the batch infamtion
+	// Add column to hold the batch infamtion - write it now
 	ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false);
-
-  // Batch vector and double/int data are constants, we can write them in now
   std::vector<cl_uint> batch_vec(batches.begin(), batches.end());
   ocl.write_buffer<cl_uint*>(batch_vec.data(), ocl.bi());
+  ocl.finish();
+	// Add column to hold the sampling type infamtion - write it now
+	ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false);
+  std::vector<cl_uint> sampling_vec(sampling_type.begin(), sampling_type.end());
+  ocl.write_buffer<cl_uint*>(sampling_vec.data(), ocl.bi());
+  ocl.finish();
 
 	// Write in the data
 	List ddat, idat;
@@ -332,6 +337,7 @@ Odata ocl_setup(
 		ivec = idat.at(i);
 		ocl.make_buffer<cl_int>(CL_MEM_READ_ONLY, ivec.length(), false);
 		ocl.write_buffer<cl_int*>(ivec.begin(), ocl.bi());
+    ocl.finish();
 	}
 
   // This struct will carry around these ovecs and be returned from this
@@ -450,7 +456,8 @@ List full_mcmc
 	std::string algo = config["algo"];
 
   // The batches of parameters to run with gibbs
-  IntegerVector batches = config["batches"];
+  IntegerVector batches       = config["batches"];
+  IntegerVector sampling_type = config["sampler"];
 
 	// Fix a = 0.5 after this many iterations
 	const int show_sd = config["show_sd"];
@@ -472,7 +479,7 @@ List full_mcmc
 	// Get all platforms (devices)
 	OclHandler ocl(dlist, kernel_code);
 	// Initialize the buffers on the devices
-	Odata odat = ocl_setup(ocl, cfg, dat, init, jump, batches);
+	Odata odat = ocl_setup(ocl, cfg, dat, init, jump, batches, sampling_type);
 
 	// Set the numeric vector that will hold all the samples
 	// Extra cols:

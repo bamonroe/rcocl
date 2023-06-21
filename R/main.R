@@ -142,15 +142,27 @@ gpu_mcmc <- function(
   config <- set_default(config, "auto_sig",   .05)
   config <- set_default(config, "constants",  list())
   config <- set_default(config, "batches",    rep(1, npar))
+  config <- set_default(config, "sampler",    rep("mcmc", length(config$batches)))
 
   # Some optional things have requirements still
   sbatch <- sum(config[["batches"]])
   if (sbatch < npar) {
     warning("The specified batches vector sums to less than the total number of parameters, appending '1' for missing batches")
-    config[["batches"]] <- c(config["batches"], rep(1, npar - sbatch))
+    config[["batches"]] <- c(config[["batches"]], rep(1, npar - sbatch))
   } else if (sbatch > npar) {
     stop("The specified batches vector sums to more than the number of parameters, you need to fix this.")
   }
+
+  nbatches <- length(config[["batches"]])
+  lsampler <- length(config[["sampler"]])
+  if (lsampler < nbatches) {
+    warning("The specified sampler vector is smaller than the batches vector, appending 'mcmc' for missing batches")
+    config[["sampler"]] <- c(config[["sampler"]], rep("mcmc", nbatches - lsampler))
+  } else if (lsampler > nbatches) {
+    stop("The specified sampler vector is longer than the number of batches, you need to fix this.")
+  }
+  # we actually want a uint vector to pass around in C++
+  config$sampler <- ifelse(config$sampler == "mcmc", 0, 1)
 
   # Some things need to be overwritten
   config$npar  <- npar
@@ -161,7 +173,6 @@ gpu_mcmc <- function(
 
   # Get the code
   code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
-
 
   # Collect the samples
   out <- full_mcmc(

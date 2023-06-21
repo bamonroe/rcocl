@@ -8,95 +8,87 @@
 #define BETA_STOP 1.0e-7
 #define BETA_TINY 1.0e-30
 
-
-typedef float rtype;
-
-// I'm keeping this as a separate type for clarity
-typedef struct state {
-	uint x;
-} state;
-
 // From Xorshift RNGs
 // George Marsaglia
-rtype runif(state* s) {
+float runif(uint* s) {
 	// uint in OpenCL is 32 bit
-	uint y = s->x;
+	uint y = *s;
 	// Note these are all prime
 	y ^= y << 13;
 	y ^= y >> 17;
 	y ^= y << 15;
 	// The runif function self-updates the state
-	s->x = y;
+	*s = y;
 	// x is a uint, we want a float, so divide by the maximum uint
-	rtype o = (y >> 8) * 0x1.0p-24;
+	float o = (y >> 8) * 0x1.0p-24;
 	return(o);
 };
 
-rtype dunif(rtype x, rtype lower, rtype upper) {
-	rtype d = 1.0 / (upper - lower);
+float dunif(float x, float lower, float upper) {
+	float d = 1.0 / (upper - lower);
 	if (x >= lower && x <= upper) return(d);
 	return(0.0);
 }
 
-rtype ldunif(rtype x, rtype lower, rtype upper) {
-	rtype d = -log(upper - lower);
+float ldunif(float x, float lower, float upper) {
+	float d = -log(upper - lower);
 	if (x >= lower && x <= upper) return(d);
 	return(-INFINITY);
 }
 
-rtype dnorm(rtype x, rtype m, rtype s)
+float dnorm(float x, float m, float s)
 {
-	return exp(-.5 * pow((rtype)(x - m)/s, (rtype)2.0)) / (s * SQ2PI);
+	return exp(-.5 * pow((float)(x - m)/s, (float)2.0)) / (s * SQ2PI);
 };
 
-rtype ldnorm(rtype x, rtype m, rtype s)
+float ldnorm(float x, float m, float s)
 {
-	return -log(s) - .5 * log(PI2) - pow((rtype)(x - m), (rtype)2.0) / (2.0 * pow((rtype)s, (rtype)2.0));
+	return -log(s) - .5 * log(PI2) - pow((float)(x - m), (float)2.0) / (2.0 * pow((float)s, (float)2.0));
 };
 
-rtype pnorm(rtype x, rtype m, rtype s)
+float pnorm(float x, float m, float s)
 {
 	return .5 * (1 + erf((x - m) / (s * SQ2)));
 };
 
 // This is just an approximation of the inverse erf
 // https://en.wikipedia.org/wiki/Error_function#Inverse_functions
-rtype ierf(rtype z)
+float ierf(float z)
 {
-	rtype t1 = log(1 - pow((rtype)z, (rtype)2.0));
-	rtype t2 = PI_A + (t1 / 2.0);
+	float t1 = log(1 - pow((float)z, (float)2.0));
+	float t2 = PI_A + (t1 / 2.0);
 	return sign(z) * sqrt(
-		sqrt(pow((rtype)t2, (rtype)2.0) - (t1 / ERF_A)) - t2
+		sqrt(pow((float)t2, (float)2.0) - (t1 / ERF_A)) - t2
 	);
 };
 
-rtype qnorm(rtype x, rtype m, rtype s)
+float qnorm(float x, float m, float s)
 {
 	return m + s * SQ2 * ierf(2.0 * x - 1.0);
 };
 
-rtype rnorm(state* s, rtype mean, rtype sd)
+float rnorm(uint* s, float mean, float sd)
 {
-	rtype ru = runif(s);
+	float ru = runif(s);
 	return qnorm(ru, mean, sd);
 };
 
 // This is the regularized beta function, in log form
-rtype lbeta(rtype a, rtype b)
+float lbeta(float a, float b)
 {
 	// lgamma is a built-in for opencl
 	return lgamma(a) + lgamma(b) - lgamma(a + b);
 };
 
 // The log of the beta density function
-rtype ldbeta(rtype x, rtype a, rtype b)
+float ldbeta(float x, float a, float b)
 {
-	rtype den = log(powr((rtype)x, (rtype) (a - 1.0))) + log(powr((rtype)(1.0 - x), (rtype)(b - 1.0))) - lbeta(a, b);
+	float den = log(powr((float)x, (float) (a - 1.0))) + log(powr((float)(1.0 - x), (float)(b - 1.0))) - lbeta(a, b);
 	return(den);
 };
 
 // The log of the beta density function
-rtype ldbeta_alt(rtype x, rtype m, rtype p)
+float ldbeta_alt(float x, float m, float p)
 {
 	return(ldbeta(x, m * p, (1 - m) * p));
 };
@@ -149,23 +141,23 @@ float pbeta(float x, float a, float b) {
     return 1.0/0.0; /*Needed more loops, did not converge.*/
 }
 
-void norm_to_lnnorm(rtype *m, rtype *s)
+void norm_to_lnnorm(float *m, float *s)
 {
 	// Squarring terms
-	rtype m2 = *m * *m;
-	rtype s2 = *s * *s;
+	float m2 = *m * *m;
+	float s2 = *s * *s;
 
 	*m = log(m2 / sqrt(m2 + s2));
 	*s = sqrt(log(1 + (s2 / m2)));
 }
 
 // This is defined in terms of the mean and standard deviation of the log-normal distribution
-rtype dlnorm(rtype x, rtype m, rtype s)
+float dlnorm(float x, float m, float s)
 {
 	norm_to_lnnorm(&m, &s);
 
-	rtype o = (1 / (x * s * SQ2PI));
-	rtype n = log(x) - m;
+	float o = (1 / (x * s * SQ2PI));
+	float n = log(x) - m;
 	n = -n * n;
 	n = exp(n / (2 * s * s));
 
@@ -175,11 +167,23 @@ rtype dlnorm(rtype x, rtype m, rtype s)
 };
 
 // Inverse-Gamma density function
-rtype ldigamma(rtype x, rtype a, rtype b) {
+float ldigamma(float x, float a, float b) {
 	int sign;
-	rtype v = lgamma_r(a, &sign);
-	rtype out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
+	float v = lgamma_r(a, &sign);
+	float out = a * log(b) - (sign * v) - (a + 1) * log(x) - (b / x);
 	return(exp(out));
+}
+
+float rgamma(uint *s, int a, float b) {
+float su = 0;
+for (int i = 0; i < a; i++) {
+	su += log(runif(s));
+}
+return(-su / b);
+}
+
+float rigamma(uint *s, int a, float b) {
+	return(1 / rgamma(s, a, b));
 }
 
 // Inverse-Chi2 densisty function

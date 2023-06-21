@@ -15,9 +15,7 @@ void kernel gibbs (
   // The id for this worker
   int gid  = get_global_id(0);
   // Initialize the rng state
-  state s = {
-    rng_state[gid]
-  };
+  uint s = rng_state[gid];
 
   // The parameter vector for this model
   float pars[NPAR], ppars[NPAR];
@@ -60,6 +58,8 @@ void kernel gibbs (
 	uint bpars = 0;
 	uint stype = 0;
 
+	int check = 0;
+
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is gibbs sampling with an embedded metropolis hastings algorithm
     // We do the embedded algorithm because we do not know if we can directly
@@ -96,7 +96,7 @@ void kernel gibbs (
 					pari,
 					bpars,
 					stype,
-					state &s,
+					&s,
 					@@fn_user_args@@
 				);
 				// Propose new values for the parameters in this batch
@@ -106,11 +106,11 @@ void kernel gibbs (
 				// Get the value of the propposed conditional posterior
 				@@function_name@@ (
 					proposed,
-					pars,
+					ppars,
 					pari,
 					bpars,
 					stype,
-					state &s,
+					&s,
 					@@fn_user_args@@
 				);
 				// Add the log-prior and log-likelihood to get the proportional log-posterior likelihood
@@ -152,7 +152,7 @@ void kernel gibbs (
 					pari,
 					bpars,
 					stype,
-					state &s,
+					&s,
 					@@fn_user_args@@
 				);
 				for (int i = 0; i < bpars; i++) {
@@ -163,13 +163,28 @@ void kernel gibbs (
 				out_like    += current[1];
 			}
 
+			if (check == 0 && (!isfinite(out_like) || !isfinite(out_prior))) {
+				printf("batch %d\t stype %d\tgid %d\n", batch, stype, gid);
+				printf("currrnt[0] %.8f \tcurrent[1]  %.8f\n", current[0], current[1]);
+				printf("proposed[0] %.8f\tproposed[1] %.8f\n", proposed[0], proposed[1]);
+
+				for (int bp = 0; bp < bpars; bp++) {
+					printf("par[%d] %f\t", bp, pars[bp]);
+				}
+				for (int bp = POP * MODPAR; bp < POP * MODPAR + 8; bp++) {
+					printf("par[%d] %f\t", bp, pars[bp]);
+				}
+				printf("\n");
+				check = 1;
+			}
+
 			// increment pari for the number of parameters in this batch
 			pari += bpars;
 		}
 	}
 
   // reset the state
-  rng_state[gid] = s.x;
+  rng_state[gid] = s;
 
   // Record the latest parameters and acceptance ratio
   for (int i = 0; i < NPAR; i++) {

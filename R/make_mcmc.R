@@ -30,7 +30,7 @@ get_dinames <- function(dat, spaces = 2, add_scope = TRUE) {
 
   gscope <- ifelse(add_scope, "constant", "")
 
-  gdnames <- get_mcmc_cnames(nitems[["double"]], "rtype", "gd",  spaces, gscope)
+  gdnames <- get_mcmc_cnames(nitems[["double"]], "float", "gd",  spaces, gscope)
   ginames <- get_mcmc_cnames(nitems[["int"]],    "int",   "gi",  spaces, gscope)
 
   dinames <- paste(c(gdnames, ginames), collapse = ",\n")

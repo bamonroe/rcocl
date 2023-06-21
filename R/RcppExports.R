@@ -19,4 +19,3 @@ post_diag <- function(n, m, samples) {
 full_mcmc <- function(kernel_code, config, init, jump, dat) {
     .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
 }
-
