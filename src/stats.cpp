@@ -153,7 +153,7 @@ void Stats::reg()
   arma::vec xmbar0 = this->lm_x - xbar;
   xmbar0           = arma::pow(xmbar0, 2.0);
   rtype xmbar      = arma::accu(xmbar0);
-  
+
   // The standard deviation of the error term
   rtype sb0 = (ehat02 ) / xmbar;
   rtype sb1 = (ehat12 ) / xmbar;
