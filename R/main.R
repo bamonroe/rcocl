@@ -137,7 +137,7 @@ gpu_mcmc <- function(
   config <- set_default(config, "keep_every", 1)
   config <- set_default(config, "skip",       100)
   config <- set_default(config, "burn_sd",    1)
-  config <- set_default(config, "auto_burn",  TRUE)
+  config <- set_default(config, "auto_burn",  FALSE)
   config <- set_default(config, "auto_lag",   100)
   config <- set_default(config, "auto_sig",   .05)
   config <- set_default(config, "constants",  list())

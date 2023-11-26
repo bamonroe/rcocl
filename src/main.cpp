@@ -17,9 +17,7 @@ using namespace Rcpp;
 // There are key vectors of values that need to be carried around, we
 // store them in a struct
 struct Odata {
-	Ovec<rtype> prior;
-	// Set the array that will hold the likelihoods
-	Ovec<rtype> ll;
+	Ovec<rtype> post;
 	// The arrary for the parameters
 	Ovec<rtype> par;
 	// The arrays for the RNG states
@@ -130,7 +128,7 @@ void collect_samples(
   // Incrememnt the number of draws collected;
   draws_collected++;
 
-	rtype *ll_p, *prior_p, *par_i;
+	rtype *post_p, *par_i;
 
   // The row of the datset
   int rnum = (citer / ikeep) * chains;
@@ -139,24 +137,22 @@ void collect_samples(
 	int chain = 0;
 	// Assign the chosen pars to the full sample
 	for (int d = 0; d < ocl.ndev ; d++) {
-		ll_p    = odat.ll.getv(d);
-		prior_p = odat.prior.getv(d);
-		par_i   = odat.par.getv(d);
+		post_p = odat.post.getv(d);
+		par_i  = odat.par.getv(d);
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
 			// First the iteration
 			samples.at(rnum + irow, 0) = iter;
 			// Second the chain
 			samples.at(rnum + irow, 1) = chain;
 			// Third the posterior
-			samples.at(rnum + irow, 2) = *ll_p + *prior_p;
+			samples.at(rnum + irow, 2) = *post_p;
 			for (int p = 0; p < npar; p++) {
 				// Save the parameters
 				samples.at(rnum + irow, 3 + p) = *par_i;
 				par_i++;
 			}
 			irow++;
-			ll_p++;
-			prior_p++;
+			post_p++;
 			chain++;
 		}
 	}
@@ -176,7 +172,7 @@ void fmcmc_calc(
 	List config
 ){
 
-	rtype *par_i, *rej_i, *prior_i, *like_i;
+	rtype *par_i, *rej_i, *post_i;
 
 	int rnum = iter * cfg.CHAINS;
 
@@ -201,21 +197,18 @@ void fmcmc_calc(
 	// Work item counter
 	int wic = -1;
 	for (int d = 0; d < ocl.ndev ; d++) {
-		par_i   = odat.par.getv(d);
-		rej_i   = odat.accepts.getv(d);
-		prior_i = odat.prior.getv(d);
-		like_i  = odat.ll.getv(d);
+		par_i  = odat.par.getv(d);
+		rej_i  = odat.accepts.getv(d);
+		post_i = odat.post.getv(d);
 		for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
 
-      post0  = (*prior_i + *like_i);
+      post0  = *post_i;
       post1 += post0 / cfg.CHAINS;
       post2 += (post0 * post0) / cfg.CHAINS;
 
-      prior_i++;
-      like_i++;
+      post_i++;
 
 			for (int p = 0; p < cfg.NPARS; p++) {
-
 				// Between chain mean and variance parameters
 				// Live mean algorithm
 				m1.at(p) += *par_i / cfg.CHAINS;
@@ -240,7 +233,9 @@ void fmcmc_calc(
   stats.add(iter);
   // Save the average posterior
   stats.add(post1);
-  stats.add(sqrt(post2 - (post1 * post1)));
+  // Save the standard dev of the posteriors
+  post2 = sqrt(post2 - (post1 * post1));
+  stats.add(post2);
 
   for (int p = 0; p < cfg.NPARS; p++) {
     // Between_chain variance
@@ -266,6 +261,33 @@ void fmcmc_calc(
   }
 
 	if (iter >= cfg.BURNSD && stats.collect_signal == 0) {
+    // Is the posterior more than SS standard deviations away from the mean? Wipe the chain.
+    float SS = 99.0;
+    for (int d = 0; d < ocl.ndev ; d++) {
+      par_i  = odat.par.getv(d);
+      post_i = odat.post.getv(d);
+      for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+        post0  = *post_i;
+        post_i++;
+        if (abs(post0 - post1) > (SS * post2) || std::isnan(post0)) {
+          Rcout << "post0 " << post0 << " post1 " << post1 << " post2 " << post2 << std::endl;
+          Rcout << "Work item " << wi << " of dev " << d << " is being wiped" << std::endl;
+          *post_i = -FLT_MAX;
+          for (int p = 0; p < cfg.NPARS; p++) {
+            *par_i = m1.at(p);
+            par_i++;
+          }
+        } else {
+          par_i += cfg.NPARS;
+        }
+      }
+    }
+    // Write the par buffer
+    ocl.write_buffer<Ovec<rtype>&>(odat.post, 0);
+    ocl.write_buffer<Ovec<rtype>&>(odat.par,  1);
+    ocl.finish();
+
+
     for (int d = 0; d < ocl.ndev ; d++) {
       jump_i = odat.jump.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
@@ -275,7 +297,7 @@ void fmcmc_calc(
       }
     }
 		// Write the jump buffer
-		ocl.write_buffer<Ovec<rtype>&>(odat.jump, 4);
+		ocl.write_buffer<Ovec<rtype>&>(odat.jump, 3);
 		ocl.finish();
 	}
 }
@@ -290,9 +312,7 @@ Odata ocl_setup(
 	IntegerVector &sampling_type
 ) {
 
-	// Add the prior column
-	ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true);
-	// Add the likelihood column
+	// Add the posterior column
 	ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true);
 	// Add column for parameters
 	ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true);
@@ -343,9 +363,7 @@ Odata ocl_setup(
   // This struct will carry around these ovecs and be returned from this
   // setup function
   Odata odat = {
-		// Set the array that will hold the prior
-		Ovec<rtype>(&ocl, 1),
-		// Set the array that will hold the likelihoods
+		// Set the array that will hold the posterior
 		Ovec<rtype>(&ocl, 1),
 		// The arrary for the parameters
 		Ovec<rtype>(&ocl, cfg.NPARS), // Initial
@@ -358,24 +376,17 @@ Odata ocl_setup(
 	};
 
 	// Initialize the parameter vector
-	rtype   *prior_init, *like_init, *par_init, *jump_init, *rej_init;
+	rtype   *post_init, *par_init, *jump_init, *rej_init;
 	cl_uint *rng_init;
 
 	int counter = 0;
 	// loop through all devices to initialize per-device
 	for (int d = 0; d < ocl.ndev; d++)
 	{
-		// prior
-		prior_init = odat.prior.getv(d);
-		// likelihood
-		like_init  = odat.ll.getv(d);
-		// Parameter
+		post_init  = odat.post.getv(d);
 		par_init   = odat.par.getv(d);
-		// rng
 		rng_init   = odat.rng.getv(d);
-		// jump
 		jump_init  = odat.jump.getv(d);
-		// rejects
 		rej_init   = odat.accepts.getv(d);
 
     // Loop through parameter-specific inits
@@ -396,30 +407,26 @@ Odata ocl_setup(
 				rej_init++;
 			}
 			// Set prior and posterior to lowest possible values
-			*like_init  = 100 - FLT_MAX / 2;
-			*prior_init = 100 - FLT_MAX / 2;
+			*post_init  = 100 - FLT_MAX;
 			// Set the initial RNG state to be equal to the work item index
 			*rng_init = (counter + 1) * 10 + (cl_uint)round(R::runif(0, 10)) ;
 			// Increment pointers
-			like_init++;
-			prior_init++;
+			post_init++;
 			rng_init++;
 			counter++;
 		}
 	}
 
 	// Write the prior buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.prior,   0);
-	// Write the likelihood buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.ll,      1);
+	ocl.write_buffer<Ovec<rtype>&>(odat.post,    0);
 	// Write the parameter buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.par,     2);
+	ocl.write_buffer<Ovec<rtype>&>(odat.par,     1);
 	// Write the RNG states
-	ocl.write_buffer<Ovec<cl_uint>&>(odat.rng,   3);
+	ocl.write_buffer<Ovec<cl_uint>&>(odat.rng,   2);
 	// Write the jump buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.jump,    4);
+	ocl.write_buffer<Ovec<rtype>&>(odat.jump,    3);
 	// Write the rejection buffer
-	ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 5);
+	ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 4);
 
 	// Make sure everything is synced at this point
 	ocl.finish();
@@ -523,10 +530,9 @@ List full_mcmc
 		// Run the kernel on all devices
 		ocl.run_kernel(algo);
 		// Read result from GPU to here
-		ocl.read_buffer<Ovec<rtype>&>(odat.prior,   0);
-		ocl.read_buffer<Ovec<rtype>&>(odat.ll,      1);
-		ocl.read_buffer<Ovec<rtype>&>(odat.par,     2);
-		ocl.read_buffer<Ovec<rtype>&>(odat.accepts, 5);
+		ocl.read_buffer<Ovec<rtype>&>(odat.post,    0);
+		ocl.read_buffer<Ovec<rtype>&>(odat.par,     1);
+		ocl.read_buffer<Ovec<rtype>&>(odat.accepts, 4);
 		// Kernel needs to have finished
 		ocl.finish();
 
