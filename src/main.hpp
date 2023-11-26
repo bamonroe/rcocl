@@ -21,6 +21,8 @@ struct bconf
   int NPARS;
   int CHAINS;
   int BURNSD;
+  int ADAPT_ALL;
+  int ADAPT_NONE;
 };
 
 struct ravg

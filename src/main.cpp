@@ -18,7 +18,7 @@ using namespace Rcpp;
 // store them in a struct
 struct Odata {
   Ovec<rtype> post;
-  // The arrary for the parameters
+  // The array for the parameters
   Ovec<rtype> par;
   // The arrays for the RNG states
   Ovec<cl_uint> rng;
@@ -96,7 +96,6 @@ void fmcmc_display(
       << std::setw(14) << stats.par_pred[1] << " "
       << std::setw(14) << stats.par_pred[2] << "\n" << std::endl;
   }
-
 
 }
 
@@ -260,7 +259,14 @@ void fmcmc_calc(
     }
   }
 
-  if (iter >= cfg.BURNSD && stats.collect_signal == 0) {
+  // There are several configurations that control whether we adaptively update the jump vector.
+  // It can always be ON with 'ADAPT_ALL'
+  // It can always be OFF with 'ADAPT_ALL'
+  // It can be on, but only after BURNSD has passed, and you are not collecting samples
+  if (
+      (iter >= cfg.BURNSD && stats.collect_signal == 0) || (cfg.ADAPT_ALL == 1) &&
+      (! cfg.ADAPT_NONE)
+    ) {
     // Is the posterior more than SS standard deviations away from the mean? Wipe the chain.
     float SS = 99.0;
     for (int d = 0; d < ocl.ndev ; d++) {
@@ -286,7 +292,6 @@ void fmcmc_calc(
     ocl.write_buffer<Ovec<rtype>&>(odat.post, 0);
     ocl.write_buffer<Ovec<rtype>&>(odat.par,  1);
     ocl.finish();
-
 
     for (int d = 0; d < ocl.ndev ; d++) {
       jump_i = odat.jump.getv(d);
@@ -470,12 +475,14 @@ List full_mcmc
   const int show_sd = config["show_sd"];
   // The device number
   List dlist = config["dlist"];
-  // Some pieces need to be carried arround, and List types don't always
+  // Some pieces need to be carried around, and List types don't always
   // play well with others, so let's save them in a struct
   bconf cfg = {
     config["npar"],
     config["chains"],
     config["burn_sd"],
+    config["adapt_all"],
+    config["adapt_none"],
   };
 
   // Some variables for timekeeping

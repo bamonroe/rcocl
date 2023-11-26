@@ -124,12 +124,21 @@ clean_config <- function(config, init, jump) {
   config <- set_default(config, "sd_mult",    1)
   # How many times should the gibbs sampler loop on the device. Jump vector is not updated between runs, and only the values of the last run is saved.
   config <- set_default(config, "mcmc_runs",  1)
+  # Keep every iteration that is a multiple of this number passed the skip iterations
   config <- set_default(config, "keep_every", 1)
+  # This is the "warmup" iterations that aren't considered for collection
   config <- set_default(config, "skip",       100)
+  # How many iterations to not apply the adaptive jump distribution
   config <- set_default(config, "burn_sd",    1)
+  # Should the adaptive jump rule be applied to ALL iterations?
+  config <- set_default(config, "adapt_all",  FALSE)
+  # Should the adaptive jump rule be applied to NO iterations?
+  config <- set_default(config, "adapt_none", FALSE)
+  # Use the auto-burn rule to determine how long to warmup
   config <- set_default(config, "auto_burn",  FALSE)
   config <- set_default(config, "auto_lag",   100)
   config <- set_default(config, "auto_sig",   .05)
+  # A list of constants to pass to the kernels
   config <- set_default(config, "constants",  list())
   config <- set_default(config, "super_chains", chains)
 
@@ -167,6 +176,8 @@ clean_config <- function(config, init, jump) {
 
   # we actually want a uint vector to pass around in C++
   config$sampler <- ifelse(config$sampler == "mcmc", 0, 1)
+  # This needs to be 0-1
+  config$adapt_all <- ifelse(config$adapt_all, 1, 0)
 
   # Some things need to be overwritten
   config$npar  <- npar
