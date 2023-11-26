@@ -401,7 +401,7 @@ Odata ocl_setup(
 			// Initialize the parameters
 			for (int j = 0; j < cfg.NPARS; j++)
 			{
-				*par_init  = init[j];
+				*par_init  = init[counter];
 				*rej_init  = 0.0;
 				par_init++;
 				rej_init++;

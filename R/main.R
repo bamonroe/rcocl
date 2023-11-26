@@ -6,77 +6,11 @@ set_default <- function(cfg, name, value) {
   cfg
 }
 
-code_creator <- function(config, kernel_code, npar, dat, algo) {
-  # Some names are going to be overwritten, just stop the user here. I could
-  # warn them, but they shouldn't be doing this and probably don't mean to be.
-  constants <- config$constants
-  nc <- names(constants)
-  reserved_constants <- c("NPAR", "MCMC_RUNS")
-  if (any(nc %in% reserved_constants)) {
-    msg <- paste0("The following names cannot be used as constants:\n")
-    msg <- paste0(msg, paste(nc[nc %in% reserved_constants], collapse = ",\n"))
-    stop(msg)
-  }
-  # Anyway, let's add a few more
-  constants["NPAR"]      <- npar
-  constants["MCMC_RUNS"] <- config$mcmc_runs
-
-  # The kernel_code can be a file name
-  if (file.exists(kernel_code)) {
-    kernel_code <- get_file(kernel_code)
-  }
-
-  # Get the mhmc or gibbs file
-  fname <- system.file(package = "rcocl", paste0("dists.c"))
-  dists  <- readLines(fname)
-  dists  <- paste(dists, collapse = "\n")
-
-  # Generate the kernel code
-  code <- c(
-    # Make define statements
-    make_defines(constants),
-    # Add code for distributions
-    dists,
-    # Add in the user code,
-    kernel_code,
-    # Make the kernel code
-    make_mcmc_kern(
-      dat,
-      config$fn,
-      algo
-    )
-  )
-  code <- paste(code, collapse = "\n\n")
-
-  # Write out the file for debugging purposes
-  fname <- "/tmp/full.c"
-  fconn <- file(fname, open = "w")
-  writeLines(text = code, con = fconn, sep = "")
-  close(fconn)
-
-  code
+get_nchains <- function(config) {
+  chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
 }
 
-
-#' @title Run MCMC sampler on gpu
-#' @param kernel_code The code, or file, for the kernel
-#' @param config      A list of configuration items
-#' @param init        The initial parameters
-#' @param jump        The jump standard deviations
-#' @param dat        Double precision data
-#' @export gpu_mcmc
-gpu_mcmc <- function(
-  kernel_code,
-  config,
-  init,
-  jump,
-  dat
-) {
-
-  # The jump and init vectors need to be the same size
-  if (length(init) != length(jump)) {
-    stop("Initial parameters and Jump vector are not the same length")
-  }
+check_config_terms <- function(config) {
 
   # Some terms are required in the config
   required_cfg <- c("draws", "fn", "dlist", "algo")
@@ -118,21 +52,77 @@ gpu_mcmc <- function(
   if (config$fn %in% forbidden_fname)
     stop("You can't name your function mhmc or gibbs")
 
-  # The initial paramters need to be a numeric vector
-  if (! is.vector(init, mode = "numeric")) {
-    stop("init needs to be a numeric vector")
-  }
-  if (any(!is.finite(init))) {
-    stop("All values of init need to be finite")
+}
+
+check_init <- function(init, config) {
+
+  # How many chains are being run
+  chains <- get_nchains(config)
+  chains_per_super      <- chains / config$super_chains
+  chain_super_remainder <- chains %% config$super_chains
+
+  if (chain_super_remainder != 0) {
+    stop(paste(
+      "The number of `work_items` needs to be a multiple of the number of `super_chains`.",
+      "In `config$dlist` you have ", chains, " chains, but in `config$super_chains` you have",
+      config$super_chains, ", thus a remainder of ", chain_super_remainder, "."
+    ))
   }
 
-  # Add a few extra items here and there
-  # We need to know the number of parameters often
-  npar <- length(init)
+  # The initial paramters need to be a list or numeric vector
+  if (is.list(init)) {
+    numeric_check <- all(unlist(lapply(init, is.vector, mode = "numeric")))
+    finite_check  <- all(unlist(lapply(init, is.finite)))
+    length_check  <- unlist(lapply(init, length))
+    length_check  <- all(length_check[1] == length_check)
+    schain_check  <- length(init) == config$super_chains
 
+    if (!numeric_check) {
+      stop("If `init` is a list, all elements must be numeric. Some were not.")
+    }
+    if (!length_check) {
+      stop("If `init` is a list, all elements must be the same length. They are not.")
+    }
+    if (!finite_check) {
+      stop("If `init` is a list, all elements must be finite numeric vectors. Some vectors have non-finite elements.")
+    }
+    if (!schain_check) {
+      msg <- paste0(
+        "If `init` is a list, it needs to be of the same length as the",
+        " number of `config$super_chains`. `init` length is ", length(init),
+        " and `config$super_chains` is ", config$super_chains, ".")
+      stop(msg)
+    }
+    # Expand chains out
+    init <- lapply(init, function(ii) rep(ii, chains_per_super))
+    init <- unlist(init)
+
+  } else if (is.vector(init, mode = "numeric")) {
+    finite_check  <- all(is.finite(init))
+    if (!finite_check) {
+      stop("If `init` is a vector, all elements must be finite. Some elements were non-finite.")
+    }
+    # Expand the init vector for all chains
+    init <- rep(init, chains)
+  } else {
+    stop("`init` needs to be a list of equal sized numeric vectors, or a numeric vector")
+  }
+  init
+
+}
+
+clean_config <- function(config, init, jump) {
+  # Check that certain elements are in the config, some are not
+  check_config_terms(config)
+  # How many chains are being run
+  chains <- get_nchains(config)
   # Some things are optional
+  # Some optional things have requirements still
+  # Which parameter to monitor in the output
   config <- set_default(config, "show_sd",    0)
+  # The multiplier of the parameter standard deviation to get the jump vector
   config <- set_default(config, "sd_mult",    1)
+  # How many times should the gibbs sampler loop on the device. Jump vector is not updated between runs, and only the values of the last run is saved.
   config <- set_default(config, "mcmc_runs",  1)
   config <- set_default(config, "keep_every", 1)
   config <- set_default(config, "skip",       100)
@@ -141,26 +131,40 @@ gpu_mcmc <- function(
   config <- set_default(config, "auto_lag",   100)
   config <- set_default(config, "auto_sig",   .05)
   config <- set_default(config, "constants",  list())
-  config <- set_default(config, "batches",    rep(1, npar))
-  config <- set_default(config, "sampler",    rep("mcmc", length(config$batches)))
+  config <- set_default(config, "super_chains", chains)
 
-  # Some optional things have requirements still
-  sbatch <- sum(config[["batches"]])
+  config$chains <- chains
+
+  # Check that the init argument is Fine
+  init <- check_init(init, config)
+
+  # We need to know the number of parameters often
+  npar  <- length(init) / chains
+  njump <- length(jump)
+
+  # The jump and init vectors need to be the same size
+  if (npar != njump) {
+    stop("Initial parameters and Jump vector are not the same length")
+  }
+
+  config <- set_default(config, "batches", rep(1, npar))
+  config <- set_default(config, "sampler", rep("mcmc", length(config$batches)))
+
+  sbatch   <- sum(config$batches)
+  nbatches <- length(config$batches)
+  lsampler <- length(config$sampler)
   if (sbatch < npar) {
-    warning("The specified batches vector sums to less than the total number of parameters, appending '1' for missing batches")
-    config[["batches"]] <- c(config[["batches"]], rep(1, npar - sbatch))
+    stop("The specified batches vector sums to less than the total number of parameters")
   } else if (sbatch > npar) {
     stop("The specified batches vector sums to more than the number of parameters, you need to fix this.")
   }
 
-  nbatches <- length(config[["batches"]])
-  lsampler <- length(config[["sampler"]])
   if (lsampler < nbatches) {
-    warning("The specified sampler vector is smaller than the batches vector, appending 'mcmc' for missing batches")
-    config[["sampler"]] <- c(config[["sampler"]], rep("mcmc", nbatches - lsampler))
+    stop("The specified sampler vector is smaller than the batches vector")
   } else if (lsampler > nbatches) {
     stop("The specified sampler vector is longer than the number of batches, you need to fix this.")
   }
+
   # we actually want a uint vector to pass around in C++
   config$sampler <- ifelse(config$sampler == "mcmc", 0, 1)
 
@@ -168,11 +172,82 @@ gpu_mcmc <- function(
   config$npar  <- npar
   config$constants[["NBATCHES"]] <- length(config[["batches"]])
 
-  # We also want to pre-figure out the number of chains
-  config$chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
+  return(list(config = config, init = init))
+}
+
+code_creator <- function(config, kernel_code, dat, algo) {
+  # Some names are going to be overwritten, just stop the user here. I could
+  # warn them, but they shouldn't be doing this and probably don't mean to be.
+  constants <- config$constants
+  nc <- names(constants)
+  reserved_constants <- c("NPAR", "MCMC_RUNS")
+  if (any(nc %in% reserved_constants)) {
+    msg <- paste0("The following names cannot be used as constants:\n")
+    msg <- paste0(msg, paste(nc[nc %in% reserved_constants], collapse = ",\n"))
+    stop(msg)
+  }
+  # Anyway, let's add a few more
+  constants["NPAR"]      <- config$npar
+  constants["MCMC_RUNS"] <- config$mcmc_runs
+
+  # The kernel_code can be a file name
+  if (file.exists(kernel_code)) {
+    kernel_code <- get_file(kernel_code)
+  }
+
+  # Get the mhmc or gibbs file
+  fname <- system.file(package = "rcocl", paste0("dists.c"))
+  dists  <- readLines(fname)
+  dists  <- paste(dists, collapse = "\n")
+
+  # Generate the kernel code
+  code <- c(
+    # Make define statements
+    make_defines(constants),
+    # Add code for distributions
+    dists,
+    # Add in the user code,
+    kernel_code,
+    # Make the kernel code
+    make_mcmc_kern(
+      dat,
+      config$fn,
+      algo
+    )
+  )
+  code <- paste(code, collapse = "\n\n")
+
+  # Write out the file for debugging purposes
+  fname <- "./full.c"
+  fconn <- file(fname, open = "w")
+  writeLines(text = code, con = fconn, sep = "")
+  close(fconn)
+
+  code
+}
+
+#' @title Run MCMC sampler on gpu
+#' @param kernel_code The code, or file, for the kernel
+#' @param config      A list of configuration items
+#' @param init        The initial parameters
+#' @param jump        The jump standard deviations
+#' @param dat        Double precision data
+#' @export gpu_mcmc
+gpu_mcmc <- function(
+  kernel_code,
+  config,
+  init,
+  jump,
+  dat
+) {
+
+  # Get a config with everythin we need
+  clean_conf <- clean_config(config, init, jump)
+  config <- clean_conf$config
+  init   <- clean_conf$init
 
   # Get the code
-  code <- code_creator(config, kernel_code, npar, dat, algo = config["algo"])
+  code <- code_creator(config, kernel_code, dat, algo = config["algo"])
 
   # Collect the samples
   out <- full_mcmc(
@@ -184,7 +259,7 @@ gpu_mcmc <- function(
   )
 
   # Name the output columns
-  pnames <- names(init)
+  pnames <- names(init)[1:config$npar]
   stat_names <- c()
   for (pn in pnames) {
     stat_names <- c(stat_names, paste0(pn, c("_m", "_s", "_a")))
