@@ -2,8 +2,6 @@
 #include <RcppArmadillo.h>
 #include <CL/opencl.hpp>
 #include <unistd.h>
-#include <limits>
-#include <chrono>
 
 // Only define if needed
 #ifndef maindef
