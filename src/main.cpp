@@ -201,7 +201,8 @@ void fmcmc_calc(
 
       post0  = *post_i;
       post1 += post0 / cfg.CHAINS;
-      post2 += (post0 * post0) / cfg.CHAINS;
+      // This is equivalent to post0 * post0 / cfg.CHAINS but more numerically stable
+      post2 += exp(2 * log(post0) - log(cfg.CHAINS));
 
       post_i++;
 
@@ -266,15 +267,14 @@ void fmcmc_calc(
       (! cfg.ADAPT_NONE)
     ) {
     // Is the posterior more than SS standard deviations away from the mean? Wipe the chain.
-    float SS = 99.0;
+    float SS = 10.0;
     for (int d = 0; d < ocl.ndev ; d++) {
       par_i  = odat.par.getv(d);
       post_i = odat.post.getv(d);
       for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
         post0  = *post_i;
-        post_i++;
         if (abs(post0 - post1) > (SS * post2) || std::isnan(post0)) {
-          Rcout << "post0 " << post0 << " post1 " << post1 << " post2 " << post2 << std::endl;
+          Rcout << "\npost0 " << post0 << " post1 " << post1 << " post2 " << post2 << std::endl;
           Rcout << "Work item " << wi << " of dev " << d << " is being wiped" << std::endl;
           *post_i = -FLT_MAX;
           for (int p = 0; p < cfg.NPARS; p++) {
@@ -284,6 +284,7 @@ void fmcmc_calc(
         } else {
           par_i += cfg.NPARS;
         }
+        post_i++;
       }
     }
     // Write the par buffer
