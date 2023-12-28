@@ -12,18 +12,25 @@
 
 using namespace Rcpp;
 
+template <typename T>
+struct OdataElem {
+  int pos;
+  Ovec<T> vec;
+};
 // There are key vectors of values that need to be carried around, we
 // store them in a struct
 struct Odata {
-  Ovec<rtype> post;
+  OdataElem<rtype> post;
   // The array for the parameters
-  Ovec<rtype> par;
+  OdataElem<rtype> par;
   // The arrays for the RNG states
-  Ovec<cl_uint> rng;
-  // The arrays for the jumps
-  Ovec<rtype> jump;
+  OdataElem<cl_uint> rng;
+  // The arrays for the mean pars
+  OdataElem<rtype> aux_mean;
+  // The arrays for the standard deviation pars
+  OdataElem<rtype> aux_sd;
   // The arrays for the rejection statistics
-  Ovec<rtype> accepts;
+  OdataElem<rtype> accepts;
 };
 
 void showme(
@@ -32,18 +39,16 @@ void showme(
   bconf &cfg,
   int p
 ){
-
   rtype v;
   for (int d = 0; d < ocl.ndev ; d++) {
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-      v = odat.par.at(d, wi, p);
+      v = odat.par.vec.at(d, wi, p);
       // Increment the work item counter
       if (!std::isfinite(v)) {
         Rcout << "d: " <<d << " wi: " << wi << " par: " << v  << std::endl;
       }
     }
   }
-
 }
 
 void fmcmc_display(
@@ -134,8 +139,8 @@ void collect_samples(
   int chain = 0;
   // Assign the chosen pars to the full sample
   for (int d = 0; d < ocl.ndev ; d++) {
-    post_p = odat.post.getv(d);
-    par_i  = odat.par.getv(d);
+    post_p = odat.post.vec.getv(d);
+    par_i  = odat.par.vec.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
       // First the iteration
       samples.at(rnum + irow, 0) = iter;
@@ -154,6 +159,20 @@ void collect_samples(
     }
   }
 
+}
+
+float cond_norm(float data_mean, float cond_sd, int n) {
+  // This isn't the whole formula. This assumes a prior mean of 0, and a prior
+  // standard deviation approaching Inf. This is an improper prior, but Gelman
+  // shows this still results in a proper posterior.
+  return Rf_rnorm(data_mean, cond_sd / (float)n);
+}
+
+float cond_igamma(float data_mean, float cond_sd, int n) {
+  // this also improperly sets alpha and beta prior parameters to 0
+  float out = Rf_rgamma((float)n / 2, 1 / ((float)n * cond_sd / 2));
+  out = std::sqrt(out);
+  return out;
 }
 
 void fmcmc_calc(
@@ -181,7 +200,7 @@ void fmcmc_calc(
   // freedom correction, but since I typically have CHAINS > 1000, this is
   // a really small correction
 
-  // Set m1 and m2 to 0
+  // Set m1, m2, and accept to 0
   std::fill(m1.begin(), m1.end(), 0);
   std::fill(m2.begin(), m2.end(), 0);
   std::fill(a1.begin(), a1.end(), 0);
@@ -194,9 +213,9 @@ void fmcmc_calc(
   // Work item counter
   int wic = -1;
   for (int d = 0; d < ocl.ndev ; d++) {
-    par_i  = odat.par.getv(d);
-    rej_i  = odat.accepts.getv(d);
-    post_i = odat.post.getv(d);
+    par_i  = odat.par.vec.getv(d);
+    rej_i  = odat.accepts.vec.getv(d);
+    post_i = odat.post.vec.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
 
       post0  = *post_i;
@@ -260,12 +279,13 @@ void fmcmc_calc(
 
   // There are several configurations that control whether we adaptively update the jump vector.
   // It can always be ON with 'ADAPT_ALL'
-  // It can always be OFF with 'ADAPT_ALL'
+  // It can always be OFF with 'ADAPT_NONE'
   // It can be on, but only after BURNSD has passed, and you are not collecting samples
   if (
-      (iter >= cfg.BURNSD && stats.collect_signal == 0) || (cfg.ADAPT_ALL == 1) &&
+      ((iter >= cfg.BURNSD && stats.collect_signal == 0) || (cfg.ADAPT_ALL == 1)) &&
       (! cfg.ADAPT_NONE)
     ) {
+    /*
     // Is the posterior more than SS standard deviations away from the mean? Wipe the chain.
     float SS = 10.0;
     for (int d = 0; d < ocl.ndev ; d++) {
@@ -287,13 +307,15 @@ void fmcmc_calc(
         post_i++;
       }
     }
+    */
+
     // Write the par buffer
-    ocl.write_buffer<Ovec<rtype>&>(odat.post, 0);
-    ocl.write_buffer<Ovec<rtype>&>(odat.par,  1);
+    ocl.write_buffer<Ovec<rtype>&>(odat.post.vec, odat.post.pos);
+    ocl.write_buffer<Ovec<rtype>&>(odat.par.vec,  odat.par.pos);
     ocl.finish();
 
     for (int d = 0; d < ocl.ndev ; d++) {
-      jump_i = odat.jump.getv(d);
+      jump_i = odat.aux_sd.vec.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
         *jump_i = m2.at(p) * sd_mult;
@@ -301,7 +323,7 @@ void fmcmc_calc(
       }
     }
     // Write the jump buffer
-    ocl.write_buffer<Ovec<rtype>&>(odat.jump, 3);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd.vec, odat.aux_sd.pos);
     ocl.finish();
   }
 }
@@ -311,7 +333,8 @@ Odata ocl_setup(
   bconf         &cfg,
   List          &dat,
   NumericVector &init,
-  NumericVector &jump,
+  NumericVector &init_mean,
+  NumericVector &init_sd,
   IntegerVector &batches,
   IntegerVector &sampling_type
 ) {
@@ -368,36 +391,41 @@ Odata ocl_setup(
   // setup function
   Odata odat = {
     // Set the array that will hold the posterior
-    Ovec<rtype>(&ocl, 1),
+    OdataElem<rtype>{0, Ovec<rtype>(&ocl, 1)},
     // The arrary for the parameters
-    Ovec<rtype>(&ocl, cfg.NPARS), // Initial
+    OdataElem<rtype>{1, Ovec<rtype>(&ocl, cfg.NPARS)}, // Initial
     // The arrays for the RNG states
-    Ovec<cl_uint>(&ocl, 1),
-    // The arrays for the jumps
-    Ovec<rtype>(&ocl, 1),
+    OdataElem<cl_uint>{2, Ovec<cl_uint>(&ocl, 1)},
+    // The arrays for the mean parameters
+    OdataElem<rtype>{3, Ovec<rtype>(&ocl, 1)},
+    // The arrays for the sd parameters
+    OdataElem<rtype>{4, Ovec<rtype>(&ocl, 1)},
     // The arrays for the rejection statistics
-    Ovec<rtype>(&ocl, cfg.NPARS)
+    OdataElem<rtype>{5, Ovec<rtype>(&ocl, cfg.NPARS)}
   };
 
   // Initialize the parameter vector
-  rtype   *post_init, *par_init, *jump_init, *rej_init;
+  rtype   *post_init, *par_init, *mean_init, *jump_init, *rej_init;
   cl_uint *rng_init;
 
   int counter = 0;
   // loop through all devices to initialize per-device
   for (int d = 0; d < ocl.ndev; d++)
   {
-    post_init  = odat.post.getv(d);
-    par_init   = odat.par.getv(d);
-    rng_init   = odat.rng.getv(d);
-    jump_init  = odat.jump.getv(d);
-    rej_init   = odat.accepts.getv(d);
+    post_init  = odat.post.vec.getv(d);
+    par_init   = odat.par.vec.getv(d);
+    rng_init   = odat.rng.vec.getv(d);
+    mean_init  = odat.aux_mean.vec.getv(d);
+    jump_init  = odat.aux_sd.vec.getv(d);
+    rej_init   = odat.accepts.vec.getv(d);
 
     // Loop through parameter-specific inits
     for (int j = 0; j < cfg.NPARS; j++)
     {
-      *jump_init = jump[j];
+      *jump_init = init_sd[j];
+      *mean_init = init_mean[j];
       jump_init++;
+      mean_init++;
     }
 
     // Loop through the work-items per device
@@ -422,15 +450,17 @@ Odata ocl_setup(
   }
 
   // Write the prior buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.post,    0);
+  ocl.write_buffer<Ovec<rtype>&>(odat.post.vec, odat.post.pos);
   // Write the parameter buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.par,     1);
+  ocl.write_buffer<Ovec<rtype>&>(odat.par.vec, odat.par.pos);
   // Write the RNG states
-  ocl.write_buffer<Ovec<cl_uint>&>(odat.rng,   2);
+  ocl.write_buffer<Ovec<cl_uint>&>(odat.rng.vec, odat.rng.pos);
   // Write the jump buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.jump,    3);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean.vec, odat.aux_mean.pos);
+  // Write the jump buffer
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd.vec, odat.aux_sd.pos);
   // Write the rejection buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.accepts, 4);
+  ocl.write_buffer<Ovec<rtype>&>(odat.accepts.vec, odat.accepts.pos);
 
   // Make sure everything is synced at this point
   ocl.finish();
@@ -438,12 +468,12 @@ Odata ocl_setup(
   return odat;
 }
 
-
 //' @title Gather samples from _every_ chain
 //' @param kernel_code The code for the kernel
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
-//' @param jump        The jump standard deviations
+//' @param init_mean   The initial value for the parameter mean
+//' @param init_sd     The initial value for the parameter sd
 //' @param dat         rtype precision data
 // [[Rcpp::export]]
 List full_mcmc
@@ -451,7 +481,8 @@ List full_mcmc
   String kernel_code,
   List config,
   NumericVector init,
-  NumericVector jump,
+  NumericVector init_mean,
+  NumericVector init_sd,
   List          dat
 )
 {
@@ -492,7 +523,7 @@ List full_mcmc
   // Get all platforms (devices)
   OclHandler ocl(dlist, kernel_code);
   // Initialize the buffers on the devices
-  Odata odat = ocl_setup(ocl, cfg, dat, init, jump, batches, sampling_type);
+  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, init_sd, batches, sampling_type);
 
   // Set the numeric vector that will hold all the samples
   // Extra cols:
@@ -536,9 +567,9 @@ List full_mcmc
     // Run the kernel on all devices
     ocl.run_kernel(algo);
     // Read result from GPU to here
-    ocl.read_buffer<Ovec<rtype>&>(odat.post,    0);
-    ocl.read_buffer<Ovec<rtype>&>(odat.par,     1);
-    ocl.read_buffer<Ovec<rtype>&>(odat.accepts, 4);
+    ocl.read_buffer<Ovec<rtype>&>(odat.post.vec,    odat.post.pos);
+    ocl.read_buffer<Ovec<rtype>&>(odat.par.vec,     odat.par.pos);
+    ocl.read_buffer<Ovec<rtype>&>(odat.accepts.vec, odat.accepts.pos);
     // Kernel needs to have finished
     ocl.finish();
 

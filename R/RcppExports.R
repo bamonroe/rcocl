@@ -14,8 +14,10 @@ post_diag <- function(n, m, samples) {
 #' @param kernel_code The code for the kernel
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
-#' @param jump        The jump standard deviations
+#' @param init_mean   The initial value for the parameter mean
+#' @param init_sd     The initial value for the parameter sd
 #' @param dat         rtype precision data
-full_mcmc <- function(kernel_code, config, init, jump, dat) {
-    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, jump, dat)
+full_mcmc <- function(kernel_code, config, init, init_mean, init_sd, dat) {
+    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, init_mean, init_sd, dat)
 }
+

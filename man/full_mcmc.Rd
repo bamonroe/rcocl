@@ -4,7 +4,7 @@
 \alias{full_mcmc}
 \title{Gather samples from _every_ chain}
 \usage{
-full_mcmc(kernel_code, config, init, jump, dat)
+full_mcmc(kernel_code, config, init, init_mean, init_sd, dat)
 }
 \arguments{
 \item{kernel_code}{The code for the kernel}
@@ -13,7 +13,9 @@ full_mcmc(kernel_code, config, init, jump, dat)
 
 \item{init}{The initial parameters}
 
-\item{jump}{The jump standard deviations}
+\item{init_mean}{The initial value for the parameter mean}
+
+\item{init_sd}{The initial value for the parameter sd}
 
 \item{dat}{rtype precision data}
 }

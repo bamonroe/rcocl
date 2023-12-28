@@ -111,7 +111,7 @@ check_init <- function(init, config) {
 
 }
 
-clean_config <- function(config, init, jump) {
+clean_config <- function(config, init, init_sd) {
   # Check that certain elements are in the config, some are not
   check_config_terms(config)
   # How many chains are being run
@@ -149,7 +149,7 @@ clean_config <- function(config, init, jump) {
 
   # We need to know the number of parameters often
   npar  <- length(init) / chains
-  njump <- length(jump)
+  njump <- length(init_sd)
 
   # The jump and init vectors need to be the same size
   if (npar != njump) {
@@ -183,7 +183,15 @@ clean_config <- function(config, init, jump) {
   config$npar  <- npar
   config$constants[["NBATCHES"]] <- length(config[["batches"]])
 
-  return(list(config = config, init = init))
+  # we want the mean_init as well
+  minit <- rep(0, npar)
+  for (j in seq_len(npar)) {
+    pos <- (j - 1) * chains + 1
+    minit[j] <- minit[j] + init[pos]
+  }
+  minit <- minit / chains
+
+  return(list(config = config, init = init, minit = minit))
 }
 
 code_creator <- function(config, kernel_code, dat, algo) {
@@ -241,21 +249,22 @@ code_creator <- function(config, kernel_code, dat, algo) {
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
-#' @param jump        The jump standard deviations
-#' @param dat        Double precision data
+#' @param init_sd     The jump standard deviations
+#' @param dat         Double precision data
 #' @export gpu_mcmc
 gpu_mcmc <- function(
   kernel_code,
   config,
   init,
-  jump,
+  init_sd,
   dat
 ) {
 
   # Get a config with everythin we need
-  clean_conf <- clean_config(config, init, jump)
+  clean_conf <- clean_config(config, init, init_sd)
   config <- clean_conf$config
   init   <- clean_conf$init
+  minit  <- clean_conf$minit
 
   # Get the code
   code <- code_creator(config, kernel_code, dat, algo = config["algo"])
@@ -265,7 +274,8 @@ gpu_mcmc <- function(
     kernel_code = code,
     config = config,
     init = init,
-    jump = jump,
+    init_mean = minit,
+    init_sd = init_sd,
     dat = dat
   )
 
