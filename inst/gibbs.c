@@ -3,6 +3,7 @@ void kernel gibbs (
   global   float* post_out,
   global   float* par,
   global   uint*  rng_state,
+  constant float* aux_mean,
   constant float* jump,
   global   float* accept,
   constant uint* batches,

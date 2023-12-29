@@ -224,7 +224,7 @@ void fmcmc_calc(
 
   // Update jump after the burn_sd
   rtype sd_mult = config["sd_mult"];
-  rtype bvar, *jump_i;
+  rtype bvar;
 
   // Save the iteration
   stats.add(iter);
@@ -295,15 +295,19 @@ void fmcmc_calc(
     ocl.write_buffer<Ovec<rtype>&>(odat.par);
     ocl.finish();
 
+    rtype *aux_sd, *aux_mean;
     for (int d = 0; d < ocl.ndev ; d++) {
-      jump_i = odat.aux_sd.getv(d);
+      aux_mean = odat.aux_mean.getv(d);
+      aux_sd   = odat.aux_sd.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
-        *jump_i = m2.at(p) * sd_mult;
-        jump_i++;
+        *aux_mean = m1.at(p);
+        *aux_sd   = m2.at(p) * sd_mult;
+        aux_sd++;
       }
     }
     // Write the jump buffer
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
     ocl.finish();
   }
