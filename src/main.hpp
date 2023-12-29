@@ -61,6 +61,11 @@ private:
   // Functions to get sizes for read/writing to buffers dynamically
   template <typename T> T get_size(Ovec<T>& in) {return (sizeof(T));}
   template <typename T> T get_size(T* in)       {return (sizeof(T));}
+ 
+  // Functions to buffer numbers for read/writing to buffers dynamically
+  template <typename T> int get_buffno(Ovec<T>& in, int buffno = -1) {return (in.buffno);}
+  template <typename T> int get_buffno(T* in, int buffno = -1)       {return (buffno);}
+
 
 public:
   std::vector<std::vector<cl::Buffer>> buffers;
@@ -111,10 +116,12 @@ public:
   }
 
   template <typename T>
-  void read_buffer(T out, int bnum)
+  void read_buffer(T out, int bnum = -1)
   {
     // Some are ints, some are doubles
     int size = get_size(out);
+    // If we're passing in an Ovec, it already has a buffer number carried around
+    bnum = get_buffno(out, bnum);
 
     int nelem     = this->buf_params[bnum].nelem;
     bool times_wi = this->buf_params[bnum].times_wi;
@@ -133,13 +140,16 @@ public:
   }
 
   template <typename T>
-  void write_buffer(T in, int bnum)
+  void write_buffer(T in, int bnum = -1)
   {
     // Some are ints, some are doubles
     int size = get_size(in);
+    // If we're passing in an Ovec, it already has a buffer number carried around
+    bnum = get_buffno(in, bnum);
 
     int nelem     = this->buf_params[bnum].nelem;
     bool times_wi = this->buf_params[bnum].times_wi;
+
 
     int twi;
     for (int d = 0; d < this->ndev; d++)
@@ -171,12 +181,14 @@ private:
 public:
   std::vector<int> wi;
   int ndev;
+  int buffno;
 
-  Ovec(const OclHandler *ocl_in, int mult)
+  Ovec(const OclHandler *ocl_in, int mult, int pos)
   {
     // keep track of the pointer and multiplier
     ocl = ocl_in;
     m = mult;
+    buffno = pos;
     ndev = ocl->ndev;
     // Initialize 'val'
     for (int i = 0; i < ocl->ndev; i++)

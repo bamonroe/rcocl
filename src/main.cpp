@@ -12,25 +12,20 @@
 
 using namespace Rcpp;
 
-template <typename T>
-struct OdataElem {
-  int pos;
-  Ovec<T> vec;
-};
 // There are key vectors of values that need to be carried around, we
 // store them in a struct
 struct Odata {
-  OdataElem<rtype> post;
+  Ovec<rtype> post;
   // The array for the parameters
-  OdataElem<rtype> par;
+  Ovec<rtype> par;
   // The arrays for the RNG states
-  OdataElem<cl_uint> rng;
+  Ovec<cl_uint> rng;
   // The arrays for the mean pars
-  OdataElem<rtype> aux_mean;
+  Ovec<rtype> aux_mean;
   // The arrays for the standard deviation pars
-  OdataElem<rtype> aux_sd;
+  Ovec<rtype> aux_sd;
   // The arrays for the rejection statistics
-  OdataElem<rtype> accepts;
+  Ovec<rtype> accepts;
 };
 
 void showme(
@@ -42,7 +37,7 @@ void showme(
   rtype v;
   for (int d = 0; d < ocl.ndev ; d++) {
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-      v = odat.par.vec.at(d, wi, p);
+      v = odat.par.at(d, wi, p);
       // Increment the work item counter
       if (!std::isfinite(v)) {
         Rcout << "d: " <<d << " wi: " << wi << " par: " << v  << std::endl;
@@ -139,8 +134,8 @@ void collect_samples(
   int chain = 0;
   // Assign the chosen pars to the full sample
   for (int d = 0; d < ocl.ndev ; d++) {
-    post_p = odat.post.vec.getv(d);
-    par_i  = odat.par.vec.getv(d);
+    post_p = odat.post.getv(d);
+    par_i  = odat.par.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
       // First the iteration
       samples.at(rnum + irow, 0) = iter;
@@ -213,9 +208,9 @@ void fmcmc_calc(
   // Work item counter
   int wic = -1;
   for (int d = 0; d < ocl.ndev ; d++) {
-    par_i  = odat.par.vec.getv(d);
-    rej_i  = odat.accepts.vec.getv(d);
-    post_i = odat.post.vec.getv(d);
+    par_i  = odat.par.getv(d);
+    rej_i  = odat.accepts.getv(d);
+    post_i = odat.post.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
 
       post0  = *post_i;
@@ -310,12 +305,12 @@ void fmcmc_calc(
     */
 
     // Write the par buffer
-    ocl.write_buffer<Ovec<rtype>&>(odat.post.vec, odat.post.pos);
-    ocl.write_buffer<Ovec<rtype>&>(odat.par.vec,  odat.par.pos);
+    ocl.write_buffer<Ovec<rtype>&>(odat.post);
+    ocl.write_buffer<Ovec<rtype>&>(odat.par);
     ocl.finish();
 
     for (int d = 0; d < ocl.ndev ; d++) {
-      jump_i = odat.aux_sd.vec.getv(d);
+      jump_i = odat.aux_sd.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
         *jump_i = m2.at(p) * sd_mult;
@@ -323,7 +318,7 @@ void fmcmc_calc(
       }
     }
     // Write the jump buffer
-    ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd.vec, odat.aux_sd.pos);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
     ocl.finish();
   }
 }
@@ -345,6 +340,8 @@ Odata ocl_setup(
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true);
   // Add column to hold the state for RNG
   ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
+  // Add column for the mean of the proposal distributions
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
   // Add column for the standard deviation of the proposal distributions
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
   // Add column to hold the average rejection states
@@ -391,17 +388,17 @@ Odata ocl_setup(
   // setup function
   Odata odat = {
     // Set the array that will hold the posterior
-    OdataElem<rtype>{0, Ovec<rtype>(&ocl, 1)},
+    Ovec<rtype>(&ocl, 1, 0),
     // The arrary for the parameters
-    OdataElem<rtype>{1, Ovec<rtype>(&ocl, cfg.NPARS)}, // Initial
+    Ovec<rtype>(&ocl, cfg.NPARS, 1), // Initial
     // The arrays for the RNG states
-    OdataElem<cl_uint>{2, Ovec<cl_uint>(&ocl, 1)},
+    Ovec<cl_uint>(&ocl, 1, 2),
     // The arrays for the mean parameters
-    OdataElem<rtype>{3, Ovec<rtype>(&ocl, 1)},
+    Ovec<rtype>(&ocl, 1, 3),
     // The arrays for the sd parameters
-    OdataElem<rtype>{4, Ovec<rtype>(&ocl, 1)},
+    Ovec<rtype>(&ocl, 1, 4),
     // The arrays for the rejection statistics
-    OdataElem<rtype>{5, Ovec<rtype>(&ocl, cfg.NPARS)}
+    Ovec<rtype>(&ocl, cfg.NPARS, 5)
   };
 
   // Initialize the parameter vector
@@ -412,12 +409,12 @@ Odata ocl_setup(
   // loop through all devices to initialize per-device
   for (int d = 0; d < ocl.ndev; d++)
   {
-    post_init  = odat.post.vec.getv(d);
-    par_init   = odat.par.vec.getv(d);
-    rng_init   = odat.rng.vec.getv(d);
-    mean_init  = odat.aux_mean.vec.getv(d);
-    jump_init  = odat.aux_sd.vec.getv(d);
-    rej_init   = odat.accepts.vec.getv(d);
+    post_init  = odat.post.getv(d);
+    par_init   = odat.par.getv(d);
+    rng_init   = odat.rng.getv(d);
+    mean_init  = odat.aux_mean.getv(d);
+    jump_init  = odat.aux_sd.getv(d);
+    rej_init   = odat.accepts.getv(d);
 
     // Loop through parameter-specific inits
     for (int j = 0; j < cfg.NPARS; j++)
@@ -449,18 +446,13 @@ Odata ocl_setup(
     }
   }
 
-  // Write the prior buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.post.vec, odat.post.pos);
-  // Write the parameter buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.par.vec, odat.par.pos);
-  // Write the RNG states
-  ocl.write_buffer<Ovec<cl_uint>&>(odat.rng.vec, odat.rng.pos);
-  // Write the jump buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean.vec, odat.aux_mean.pos);
-  // Write the jump buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd.vec, odat.aux_sd.pos);
-  // Write the rejection buffer
-  ocl.write_buffer<Ovec<rtype>&>(odat.accepts.vec, odat.accepts.pos);
+  // Write the buffers for the initialized vectors
+  ocl.write_buffer<Ovec<rtype>&>(odat.post);
+  ocl.write_buffer<Ovec<rtype>&>(odat.par);
+  ocl.write_buffer<Ovec<cl_uint>&>(odat.rng);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
+  ocl.write_buffer<Ovec<rtype>&>(odat.accepts);
 
   // Make sure everything is synced at this point
   ocl.finish();
@@ -567,9 +559,9 @@ List full_mcmc
     // Run the kernel on all devices
     ocl.run_kernel(algo);
     // Read result from GPU to here
-    ocl.read_buffer<Ovec<rtype>&>(odat.post.vec,    odat.post.pos);
-    ocl.read_buffer<Ovec<rtype>&>(odat.par.vec,     odat.par.pos);
-    ocl.read_buffer<Ovec<rtype>&>(odat.accepts.vec, odat.accepts.pos);
+    ocl.read_buffer<Ovec<rtype>&>(odat.post);
+    ocl.read_buffer<Ovec<rtype>&>(odat.par);
+    ocl.read_buffer<Ovec<rtype>&>(odat.accepts);
     // Kernel needs to have finished
     ocl.finish();
 
