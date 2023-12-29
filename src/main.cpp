@@ -55,16 +55,7 @@ void fmcmc_display(
 ) {
 
   int show_sd = config["show_sd"];
-  int iskip   = config["skip"];
-
-  // Number of iterations
-  int draws = config["draws"];
-  // Keep every ikeep iterations
   int ikeep = config["keep_every"];
-  // The number of chains
-  int chains = config["chains"];
-  // The number of parameters
-  int npar = config["npar"];
 
   // The posterior
   rtype post   = stats.get(1);
@@ -72,7 +63,7 @@ void fmcmc_display(
   rtype sd     = stats.get(3 + 3 * show_sd + 1);
   rtype accept = stats.get(3 + 3 * show_sd + 2);
 
-  if (citer >= 0 & citer % ikeep == 0) {
+  if ((citer >= 0) & (citer % ikeep == 0)) {
     Rcout  << "**";
   } else {
     Rcout  << "@@";
@@ -86,7 +77,7 @@ void fmcmc_display(
     << " accept: " << std::left << std::setw(10) << accept
     << std::endl;
 
-  if (stats.collect_signal > 0 & citer < 0) {
+  if ((stats.collect_signal > 0) & (citer < 0)) {
     Rcout << "\n** Start Collecting" << std::endl;
     Rcout <<   "** 95% Posterior Prediction (assuming normality):" << std::endl;
     Rcout <<   "**          92.5%           Est.              97.5%" << std::endl;
@@ -108,8 +99,6 @@ void collect_samples(
 )
 {
 
-  // Number of iterations
-  int draws = config["draws"];
   // Keep every ikeep iterations
   int ikeep = config["keep_every"];
   // The number of chains
@@ -185,8 +174,6 @@ void fmcmc_calc(
 
   rtype *par_i, *rej_i, *post_i;
 
-  int rnum = iter * cfg.CHAINS;
-
   // For variance I'm using the formula
   // E(X^2) - E(X)^2
   // E(X)   is m1
@@ -206,7 +193,6 @@ void fmcmc_calc(
   rtype post2 = 0;
 
   // Work item counter
-  int wic = -1;
   for (int d = 0; d < ocl.ndev ; d++) {
     par_i  = odat.par.getv(d);
     rej_i  = odat.accepts.getv(d);
@@ -222,11 +208,11 @@ void fmcmc_calc(
 
       for (int p = 0; p < cfg.NPARS; p++) {
         // Between chain mean and variance parameters
-        // Live mean algorithm
+        // over all chains, this is the mean
         m1.at(p) += *par_i / cfg.CHAINS;
-        // Live variance
+        // over all chains, this is the mean of par^2, which can be used to calculate variance
         m2.at(p) += (*par_i * *par_i) / cfg.CHAINS;
-        // Live mean algorithm
+        // acceptance rate over all chains
         a1.at(p) += *rej_i / cfg.CHAINS;
 
         // Increment the iterators
@@ -240,7 +226,6 @@ void fmcmc_calc(
   rtype sd_mult = config["sd_mult"];
   rtype bvar, *jump_i;
 
-  int im1 = iter - 1;
   // Save the iteration
   stats.add(iter);
   // Save the average posterior
@@ -253,6 +238,7 @@ void fmcmc_calc(
     // Between_chain variance
     m2.at(p) -= (m1.at(p) * m1.at(p));
     m2.at(p) = sqrt(m2.at(p));
+    bvar = m2.at(p);
 
     // Save the mean of this parameter
     stats.add(m1.at(p));
@@ -493,8 +479,6 @@ List full_mcmc
   IntegerVector batches       = config["batches"];
   IntegerVector sampling_type = config["sampler"];
 
-  // Fix a = 0.5 after this many iterations
-  const int show_sd = config["show_sd"];
   // The device number
   List dlist = config["dlist"];
   // Some pieces need to be carried around, and List types don't always
@@ -540,10 +524,6 @@ List full_mcmc
   std::vector<rtype> m1(cfg.NPARS);
   std::vector<rtype> m2(cfg.NPARS);
   std::vector<rtype> a1(cfg.NPARS);
-
-  // We only keep a certain number of samples over all iterations. This
-  // keeps track of the number of samples that have been kept thus far.
-  int keep_row = 0;
 
   // This is the number of iterations from when the collect signal was given
   int citer = -1;
