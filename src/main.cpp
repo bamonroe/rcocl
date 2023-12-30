@@ -288,12 +288,11 @@ void fmcmc_calc(
         post_i++;
       }
     }
-    */
-
     // Write the par buffer
     ocl.write_buffer<Ovec<rtype>&>(odat.post);
     ocl.write_buffer<Ovec<rtype>&>(odat.par);
     ocl.finish();
+    */
 
     rtype *aux_sd, *aux_mean;
     for (int d = 0; d < ocl.ndev ; d++) {
@@ -303,6 +302,8 @@ void fmcmc_calc(
         // Adjust this by a scaling factor to keep acceptance rates in a good range
         *aux_mean = m1.at(p);
         *aux_sd   = m2.at(p) * sd_mult;
+
+        aux_mean++;
         aux_sd++;
       }
     }
@@ -420,7 +421,7 @@ Odata ocl_setup(
       // Initialize the parameters
       for (int j = 0; j < cfg.NPARS; j++)
       {
-        *par_init  = init[counter];
+        *par_init  = init[j + cfg.NPARS * counter];
         *rej_init  = 0.0;
         par_init++;
         rej_init++;
