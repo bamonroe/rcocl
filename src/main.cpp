@@ -341,16 +341,10 @@ Odata ocl_setup(
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
   // Add column to hold the average rejection states
   ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
-  // Add column to hold the batch infamtion - write it now
+  // Add column to hold the batch infamtion 
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false);
-  std::vector<cl_uint> batch_vec(batches.begin(), batches.end());
-  ocl.write_buffer<cl_uint*>(batch_vec.data(), ocl.bi());
-  ocl.finish();
-  // Add column to hold the sampling type infamtion - write it now
+  // Add column to hold the sampling type infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false);
-  std::vector<cl_uint> sampling_vec(sampling_type.begin(), sampling_type.end());
-  ocl.write_buffer<cl_uint*>(sampling_vec.data(), ocl.bi());
-  ocl.finish();
 
   // Write in the data
   List ddat, idat;
@@ -402,7 +396,7 @@ Odata ocl_setup(
 
   // Initialize the parameter vector
   rtype   *post_init, *par_init, *mean_init, *jump_init, *rej_init;
-  cl_uint *rng_init;
+  cl_uint *rng_init, *batch_init, *stype_init;
 
   int counter = 0;
   // loop through all devices to initialize per-device
@@ -414,6 +408,16 @@ Odata ocl_setup(
     mean_init  = odat.aux_mean.getv(d);
     jump_init  = odat.aux_sd.getv(d);
     rej_init   = odat.accepts.getv(d);
+    batch_init = odat.batches.getv(d);
+    stype_init = odat.stype.getv(d);
+
+    // Vectors which are not dependent on work-items/chains
+    for (int i = 0; i < batches.size(); i++) {
+      *batch_init = batches.at(i);
+    }
+    for (int i = 0; i < sampling_type.size(); i++) {
+      *stype_init = sampling_type.at(i);
+    }
 
     // Loop through parameter-specific inits
     for (int j = 0; j < cfg.NPARS; j++)
@@ -452,6 +456,8 @@ Odata ocl_setup(
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
   ocl.write_buffer<Ovec<rtype>&>(odat.accepts);
+  ocl.write_buffer<Ovec<cl_uint>&>(odat.batches);
+  ocl.write_buffer<Ovec<cl_uint>&>(odat.stype);
 
   // Make sure everything is synced at this point
   ocl.finish();
