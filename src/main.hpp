@@ -180,7 +180,6 @@ private:
 
 public:
   std::vector<int> wi;
-  int ndev;
   int buffno;
 
   Ovec(const OclHandler *ocl_in, int mult, int pos)
@@ -189,7 +188,6 @@ public:
     ocl = ocl_in;
     m = mult;
     buffno = pos;
-    ndev = ocl->ndev;
     // Initialize 'val'
     for (int i = 0; i < ocl->ndev; i++)
     {
