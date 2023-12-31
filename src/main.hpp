@@ -40,8 +40,9 @@ struct ocl_pairs
 };
 
 struct buffer_parameters {
+  int size;
   int  nelem;
-  bool times_wi;
+  bool per_chain;
 };
 
 class OclHandler {
@@ -115,6 +116,7 @@ public:
 
     // Saving the buffer parameters for reading/writing
     buffer_parameters bp = {
+      size,
       nelem,
       per_chain
     };
@@ -124,50 +126,46 @@ public:
   template <typename T>
   void read_buffer(T out, int bnum = -1)
   {
-    // Some are ints, some are doubles
-    int size = get_size(out);
     // If we're passing in an Ovec, it already has a buffer number carried around
     bnum = get_buffno(out, bnum);
 
-    int nelem     = this->buf_params[bnum].nelem;
-    bool times_wi = this->buf_params[bnum].times_wi;
-
     int twi;
+    int size = this->buf_params[bnum].size;
+
     for (int d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
-      twi = times_wi ? this->work_items[d] : 1;
-      this->queues[d].enqueueReadBuffer(this->buffers[d][bnum],
-                                        CL_FALSE,
-                                        0,
-                                        nelem * size * twi,
-                                        get_ptr(out, d));
+      twi = this->buffers_nelem[d].at(bnum);
+      this->queues[d].enqueueReadBuffer(
+        this->buffers[d][bnum],
+        CL_FALSE,
+        0,
+        twi * size,
+        get_ptr(out, d)
+      );
     }
   }
 
   template <typename T>
   void write_buffer(T in, int bnum = -1)
   {
-    // Some are ints, some are doubles
-    int size = get_size(in);
     // If we're passing in an Ovec, it already has a buffer number carried around
     bnum = get_buffno(in, bnum);
 
-    int nelem     = this->buf_params[bnum].nelem;
-    bool times_wi = this->buf_params[bnum].times_wi;
-
-
     int twi;
+    int size = this->buf_params[bnum].size;
+
     for (int d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
-      twi = times_wi ? this->work_items[d] : 1;
+      twi = this->buffers_nelem[d].at(bnum);
       // Actually do the writing
-      this->queues[d].enqueueWriteBuffer(this->buffers[d][bnum],
-                                         CL_FALSE,
-                                         0,
-                                         nelem * size * twi,
-                                         get_ptr(in, d)
+      this->queues[d].enqueueWriteBuffer(
+        this->buffers[d][bnum],
+        CL_FALSE,
+        0,
+        twi * size,
+        get_ptr(in, d)
       );
     }
   }
@@ -253,6 +251,16 @@ public:
   T* getv(int di)
   {
     return &val[di][0];
+  }
+  // Get the pointer to the beginning of the vector associated with device 'di'
+  T* begin(int di)
+  {
+    return &val[di].front();
+  }
+  // Get the pointer to the beginning of the vector associated with device 'di'
+  T* end(int di)
+  {
+    return &val[di].back();
   }
 };
 
