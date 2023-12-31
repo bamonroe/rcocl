@@ -26,6 +26,10 @@ struct Odata {
   Ovec<rtype> aux_sd;
   // The arrays for the rejection statistics
   Ovec<rtype> accepts;
+  // The arrays for the batch info
+  Ovec<cl_uint> batches;
+  // The arrays for the sampling type
+  Ovec<cl_uint> stype;
 };
 
 void showme(
@@ -379,17 +383,21 @@ Odata ocl_setup(
   // setup function
   Odata odat = {
     // Set the array that will hold the posterior
-    Ovec<rtype>(&ocl, 1, 0),
+    Ovec<rtype>(&ocl, 0),
     // The arrary for the parameters
-    Ovec<rtype>(&ocl, cfg.NPARS, 1), // Initial
+    Ovec<rtype>(&ocl, 1),
     // The arrays for the RNG states
-    Ovec<cl_uint>(&ocl, 1, 2),
+    Ovec<cl_uint>(&ocl, 2),
     // The arrays for the mean parameters
-    Ovec<rtype>(&ocl, 1, 3),
+    Ovec<rtype>(&ocl, 3),
     // The arrays for the sd parameters
-    Ovec<rtype>(&ocl, 1, 4),
+    Ovec<rtype>(&ocl, 4),
     // The arrays for the rejection statistics
-    Ovec<rtype>(&ocl, cfg.NPARS, 5)
+    Ovec<rtype>(&ocl, 5),
+    // The arrays for the batch info
+    Ovec<cl_uint>(&ocl, 6),
+    // The arrays for the sampling type
+    Ovec<cl_uint>(&ocl, 7)
   };
 
   // Initialize the parameter vector

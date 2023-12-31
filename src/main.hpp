@@ -69,6 +69,7 @@ private:
 
 public:
   std::vector<std::vector<cl::Buffer>> buffers;
+  std::vector<std::vector<uint>>       buffers_nelem;
   std::vector<cl::Context>             contexts;
   std::vector<cl::CommandQueue>        queues;
   std::vector<cl::Program>             programs;
@@ -83,7 +84,7 @@ public:
   int bi();
 
   template <typename T>
-  void make_buffer(int cl_mem, int nelem, bool times_wi)
+  void make_buffer(int cl_mem, int nelem, bool per_chain)
   {
     // Some are ints, some are doubles
     int size = sizeof(T);
@@ -93,6 +94,7 @@ public:
       for (int d = 0; d < this->ndev; d++)
       {
         this->buffers.push_back(std::vector<cl::Buffer>());
+        this->buffers_nelem.push_back(std::vector<uint>());
       }
     }
 
@@ -100,17 +102,21 @@ public:
     for (int d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
-      twi = times_wi ? this->work_items[d] : 1;
+      twi = (per_chain ? this->work_items[d] : 1) * nelem;
       // Make the buffer
       this->buffers[d].push_back(
-        cl::Buffer(this->contexts[d], cl_mem, nelem * size * twi)
+        cl::Buffer(this->contexts[d], cl_mem, size * twi)
+      );
+      // Record how many elements are in this buffer
+      this->buffers_nelem[d].push_back(
+        twi
       );
     }
 
     // Saving the buffer parameters for reading/writing
     buffer_parameters bp = {
       nelem,
-      times_wi
+      per_chain
     };
     this->buf_params.push_back(bp);
   }
@@ -171,28 +177,36 @@ template <typename T>
 class Ovec {
 private:
   // The vector of vectors that will hold the actual values
+  // The outer vector is per-device, the inner vector needs to be written to the
+  // device in one go. Individual chains are all reading from one big buffer
   std::vector<std::vector<T>> val;
-  // Keep track of the handler
+  // Keep track of the pointer to the handler
   const OclHandler *ocl;
-  // The multiplier. Basically 1 for the log-posterior, and NPARS for the
-  // paramters
-  int m;
+  // Do we multiply per chain
+  bool per_chain;
+  // The number of elements
+  int elem_per_chain;
 
 public:
-  std::vector<int> wi;
+  // This is to keep track of which buffer this belongs to
   int buffno;
 
-  Ovec(const OclHandler *ocl_in, int mult, int pos)
+  Ovec(const OclHandler *ocl_in, int pos)
   {
     // keep track of the pointer and multiplier
     ocl = ocl_in;
-    m = mult;
     buffno = pos;
+
+    // The position is relative to the buffer that was already made,
+    // which is stored in buffers vector of the ocl handler object. The number
+    // of elements in each buffer is also stored there, so we grab it here
+    uint nelem; 
+
     // Initialize 'val'
-    for (int i = 0; i < ocl->ndev; i++)
+    for (int d = 0; d < ocl->ndev; d++)
     {
-      val.push_back(std::vector<T>(m * ocl->work_items[i]));
-      wi.push_back(m * ocl->work_items[i]);
+      nelem = ocl->buffers_nelem.at(0).at(pos);
+      val.push_back(std::vector<T>(nelem));
     }
   }
 
@@ -218,7 +232,7 @@ public:
       }
     }
     // Return a pointer in the correct vector for the beginning of work item 'wi'
-    return &val[i][(wi - w) * m];
+    return &val[i][(wi - w) * elem_per_chain];
   }
 
   // Get the pointer the position in the correct vector that corresponds
@@ -232,7 +246,7 @@ public:
   // to work item 'wi'
   T at(int di, int wi, int i)
   {
-    return(val[di][wi * m + i]);
+    return(val[di][wi * elem_per_chain + i]);
   }
 
   // Get the pointer to the beginning of the vector associated with device 'di'
