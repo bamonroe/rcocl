@@ -83,11 +83,11 @@ void fmcmc_display(
 
   if ((stats.collect_signal > 0) & (citer < 0)) {
     Rcout << "\n** Start Collecting" << std::endl;
-    Rcout <<   "** 95% Posterior Prediction (assuming normality):" << std::endl;
-    Rcout <<   "**          92.5%           Est.              97.5%" << std::endl;
-    Rcout <<   "** " << std::setw(14) << stats.par_pred[0] << " "
-      << std::setw(14) << stats.par_pred[1] << " "
-      << std::setw(14) << stats.par_pred[2] << "\n" << std::endl;
+    //Rcout <<   "** 95% Posterior Prediction (assuming normality):" << std::endl;
+    //Rcout <<   "**          92.5%           Est.              97.5%" << std::endl;
+    //Rcout <<   "** " << std::setw(14) << stats.par_pred[0] << " "
+    //  << std::setw(14) << stats.par_pred[1] << " "
+    //  << std::setw(14) << stats.par_pred[2] << "\n" << std::endl;
   }
 
 }
@@ -483,6 +483,13 @@ List full_mcmc
   List          dat
 )
 {
+  // Some variables for timekeeping
+  double avg_time = 0, diff = 0, n;
+  uint64_t iter_time0, iter_time1, setup_time0, setup_time1;
+
+  // We're going to time how long it takes to get to the iterations
+  setup_time0 = timeSinceEpochMillisec();
+
   // Number of iterations
   int draws = config["draws"];
   // Keep every ikeep iterations
@@ -510,9 +517,6 @@ List full_mcmc
     config["adapt_none"],
   };
 
-  // Some variables for timekeeping
-  double avg_time = 0, diff = 0, n;
-  uint64_t now0 = timeSinceEpochMillisec(), now1;
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
@@ -548,10 +552,14 @@ List full_mcmc
   int citer = -1;
   // The number of draws we've collected thus far
   int draws_collected = 0;
+  int iter = 1;
+
+  setup_time1 = timeSinceEpochMillisec();
 
   Rcout << "@@full_mcmc: Staring iterations" << std::endl;
 
-  int iter = 1;
+  iter_time0 = timeSinceEpochMillisec();
+
   while (true) 
   {
 
@@ -570,11 +578,11 @@ List full_mcmc
     ocl.finish();
 
     // Collect iteration times
-    now1 = timeSinceEpochMillisec();
-    diff = now1 - now0;
+    iter_time1 = timeSinceEpochMillisec();
+    diff = iter_time1 - iter_time0;
     n    = iter;
     avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
-    now0 = now1;
+    iter_time0 = iter_time1;
 
     if (stats.collect_signal == 0) {
       stats.check_collect();
@@ -593,9 +601,10 @@ List full_mcmc
 
   }
 
-  Rcout << "Done with iterations" << std::endl;
-  Rcout << "Average time per iteration: " << avg_time << "ms" <<std::endl;
+  Rcout << "\nDone with iterations" << std::endl;
+  Rcout << "Total setup time:           " << (setup_time1 - setup_time0) / 1000.0 << "s" <<std::endl;
   Rcout << "Total iteration time:       " << avg_time * niter / 1000 << "s" <<std::endl;
+  Rcout << "Average time per iteration: " << avg_time << "ms" <<std::endl;
 
   return List::create(
     Named("samples") = samples,
