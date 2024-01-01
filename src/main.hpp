@@ -91,7 +91,7 @@ public:
     int size = sizeof(T);
 
     // Instantiate the buffers vector if it doesn't already exist
-    if (this->buffers.size() != this->ndev) {
+    if ((int)this->buffers.size() != this->ndev) {
       for (int d = 0; d < this->ndev; d++)
       {
         this->buffers.push_back(std::vector<cl::Buffer>());
