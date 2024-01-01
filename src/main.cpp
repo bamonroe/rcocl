@@ -483,6 +483,7 @@ List full_mcmc
   List          dat
 )
 {
+  Rcout << "in CPP" << std::endl;
   // Some variables for timekeeping
   double avg_time = 0, diff = 0, n;
   uint64_t iter_time0, iter_time1, setup_time0, setup_time1;
