@@ -186,9 +186,9 @@ clean_config <- function(config, init, init_sd) {
   # we want the mean_init as well
   minit <- rep(0, npar)
 
-  cvec <- rep(1:npar, chains)
   for (j in seq_len(npar)) {
-    minit[j] <- mean(init[cvec == j])
+    cv2 <- seq(from = j, to = chains * npar, by = npar)
+    minit[j]<- mean(init[cv2])
   }
 
   return(list(config = config, init = init, minit = minit))
