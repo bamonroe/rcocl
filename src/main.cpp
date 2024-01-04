@@ -412,11 +412,13 @@ Odata ocl_setup(
     stype_init = odat.stype.getv(d);
 
     // Vectors which are not dependent on work-items/chains
-    for (int i = 0; i < batches.size(); i++) {
+    for (int i = 0; i < batches.length(); i++) {
       *batch_init = batches.at(i);
+      batch_init++;
     }
     for (int i = 0; i < sampling_type.size(); i++) {
       *stype_init = sampling_type.at(i);
+      stype_init++;
     }
 
     // Loop through parameter-specific inits
