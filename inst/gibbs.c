@@ -121,8 +121,9 @@ void kernel gibbs (
         );
         // Take the difference
         ratio   = proposed - current;
+
         /*
-        if (gid == 0 & batch == 0) {
+        if (gid == 0 & batch == 1) {
           printf("bpars: %d\n",  bpars);
           printf("par: %f %f\n",  pars[pari], pars[pari + 1]);
           printf("ppar: %f %f\n", ppars[pari], ppars[pari + 1]);
@@ -135,6 +136,7 @@ void kernel gibbs (
           printf("\n\n");
         }
         */
+
         ratio += jump_adjust;
         // Get the min BEFORE exponentiation to avoid overflow
         ratio   = min((float) 0.0, ratio);
@@ -179,7 +181,6 @@ void kernel gibbs (
       }
 
       //if (gid == 0 && (!isfinite(out_post))) {
-      if ((!isfinite(out_post))) {
         //printf("gid: %d\n", gid);
         //printf("batch %d\t stype %d\tgid %d\n", batch, stype, gid);
         //printf("currrnt %.8f \n", current);
@@ -193,7 +194,6 @@ void kernel gibbs (
         ////}
         //printf("\n");
         //check = 1;
-      }
 
       // increment pari for the number of parameters in this batch
       pari += bpars;

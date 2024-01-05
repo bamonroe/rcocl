@@ -174,7 +174,6 @@ void fmcmc_calc(
   List config
 ){
 
-  rtype *par_i, *rej_i, *post_i;
 
   // For variance I'm using the formula
   // E(X^2) - E(X)^2
@@ -189,10 +188,13 @@ void fmcmc_calc(
   std::fill(m2.begin(), m2.end(), 0);
   std::fill(a1.begin(), a1.end(), 0);
 
+
   // Average posterior
   rtype post0 = 0;
   rtype post1 = 0;
   rtype post2 = 0;
+
+  rtype *par_i, *rej_i, *post_i;
 
   // Work item counter
   for (int d = 0; d < ocl.ndev ; d++) {
@@ -222,6 +224,68 @@ void fmcmc_calc(
         rej_i++;
       }
     }
+  }
+
+  // The vector of batches
+  NumericVector batches = config["batches"];
+  // How many parameters are in this batch
+  int bnum = 0;
+  // Vector of per-batch covariance matricies
+  std::vector<arma::mat> batch_cov;
+  // Initialize them so we don't have to make a new matrix in the below loop
+  for (int bi = 0; bi < (int)batches.length(); bi++) {
+    bnum = batches.at(bi);
+    batch_cov.push_back(arma::mat(bnum, bnum));
+  }
+
+  // counter for the par number
+  int p = 0, q = 0;
+  // Point to the right spots in the par vector
+  rtype *par_row, *par_col;
+  rtype prm, pcm;
+  // A pointer for the matrix that we're going to write to
+  arma::mat* cmat;
+
+  for (int d = 0; d < ocl.ndev ; d++) {
+    par_row   = odat.par.getv(d);
+    for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+      // Loop through all batches, covariance is only calcualted per-batch
+      p = 0;
+      for (int bi = 0; bi < (int)batches.length(); bi++) {
+        bnum = batches.at(bi);
+        cmat = &batch_cov.at(bi);
+        for (int row = 0; row < bnum; row++) {
+          // The deviation between the row par and the mean of the row par
+          prm = *par_row - m1.at(p);
+          // Squarred diagonal
+          cmat->at(row, row) += (prm * prm) / cfg.CHAINS;
+          for (int col = 0; col < row; col++) {
+            // We don't increment these two, they're determined by the row/col and vars
+            par_col = par_row - row + col;
+            q = p - row + col;
+            // The deviation between the col par and the mean of the col par
+            pcm = *par_col - m1.at(q);
+            // The row and col deviations multiplied
+            pcm = pcm * prm;
+            // It's a symmetric matrix, so we don't need to loop over the whole thing
+            cmat->at(row, col) += pcm / cfg.CHAINS;
+            cmat->at(col, row) += pcm / cfg.CHAINS;
+          }
+          // Increment the row varaible
+          par_row++;
+          p++;
+        }
+      }
+    }
+  }
+
+  // Loop over batches to calculate the cholesky matrix
+  // the number of batches is not dependent on work-items,
+  // and will always be less than or equal to the number of parameters
+  // so this the number of operations here will be dominated by the above
+  // calculation of covariance
+  for (std::vector<arma::mat>::iterator cmat = batch_cov.begin(); cmat != batch_cov.end(); cmat++) {
+    *cmat = arma::chol(*cmat, "lower");
   }
 
   // Update jump after the burn_sd
@@ -295,6 +359,7 @@ void fmcmc_calc(
     ocl.write_buffer<Ovec<rtype>&>(odat.par);
     ocl.finish();
     */
+
 
     rtype *aux_sd, *aux_mean;
     for (int d = 0; d < ocl.ndev ; d++) {
@@ -471,6 +536,7 @@ Odata ocl_setup(
 //' @param init        The initial parameters
 //' @param init_mean   The initial value for the parameter mean
 //' @param init_sd     The initial value for the parameter sd
+//' @param init_cov    The initial covariance vector
 //' @param dat         rtype precision data
 // [[Rcpp::export]]
 List full_mcmc
@@ -480,6 +546,7 @@ List full_mcmc
   NumericVector init,
   NumericVector init_mean,
   NumericVector init_sd,
+  NumericVector init_cov,
   List          dat
 )
 {

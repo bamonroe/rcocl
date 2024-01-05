@@ -34,8 +34,8 @@ BEGIN_RCPP
 END_RCPP
 }
 // full_mcmc
-List full_mcmc(String kernel_code, List config, NumericVector init, NumericVector init_mean, NumericVector init_sd, List dat);
-RcppExport SEXP _rcocl_full_mcmc(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP init_meanSEXP, SEXP init_sdSEXP, SEXP datSEXP) {
+List full_mcmc(String kernel_code, List config, NumericVector init, NumericVector init_mean, NumericVector init_sd, NumericVector init_cov, List dat);
+RcppExport SEXP _rcocl_full_mcmc(SEXP kernel_codeSEXP, SEXP configSEXP, SEXP initSEXP, SEXP init_meanSEXP, SEXP init_sdSEXP, SEXP init_covSEXP, SEXP datSEXP) {
 BEGIN_RCPP
     Rcpp::RObject rcpp_result_gen;
     Rcpp::RNGScope rcpp_rngScope_gen;
@@ -44,8 +44,9 @@ BEGIN_RCPP
     Rcpp::traits::input_parameter< NumericVector >::type init(initSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type init_mean(init_meanSEXP);
     Rcpp::traits::input_parameter< NumericVector >::type init_sd(init_sdSEXP);
+    Rcpp::traits::input_parameter< NumericVector >::type init_cov(init_covSEXP);
     Rcpp::traits::input_parameter< List >::type dat(datSEXP);
-    rcpp_result_gen = Rcpp::wrap(full_mcmc(kernel_code, config, init, init_mean, init_sd, dat));
+    rcpp_result_gen = Rcpp::wrap(full_mcmc(kernel_code, config, init, init_mean, init_sd, init_cov, dat));
     return rcpp_result_gen;
 END_RCPP
 }
@@ -53,7 +54,7 @@ END_RCPP
 static const R_CallMethodDef CallEntries[] = {
     {"_rcocl_clinfo", (DL_FUNC) &_rcocl_clinfo, 0},
     {"_rcocl_post_diag", (DL_FUNC) &_rcocl_post_diag, 3},
-    {"_rcocl_full_mcmc", (DL_FUNC) &_rcocl_full_mcmc, 6},
+    {"_rcocl_full_mcmc", (DL_FUNC) &_rcocl_full_mcmc, 7},
     {NULL, NULL, 0}
 };
 

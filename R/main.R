@@ -245,6 +245,27 @@ code_creator <- function(config, kernel_code, dat, algo) {
   code
 }
 
+# Turn the init_sd vector into a vector holding the covariance information
+# initially assuming that parameters are not correlated
+cov_batches <- function(init_sd, batches) {
+  # Pre-allocate just because it can get large
+  cov_vec    <- vector("numeric", length = sum(batches * (batches + 1)/2))
+  # This can get large for a large batch
+  diag_index <- cumsum(1:max(batches))
+  # Each batch defines a covariance matrix, there is no covariance between batches
+  par_end <- 0
+  for (batch in batches) {
+    par_start <- par_end + 1
+    par_end   <- par_start + batch - 1
+    for (row in 1:batch) {
+      vec_pos <- par_start + diag_index[row] - 1
+      rval    <- init_sd[par_start + row - 1]
+      cov_vec[vec_pos] <- rval^2
+    }
+  }
+  cov_vec
+}
+
 #' @title Run MCMC sampler on gpu
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
@@ -266,6 +287,8 @@ gpu_mcmc <- function(
   init   <- clean_conf$init
   minit  <- clean_conf$minit
 
+  init_cov <- cov_batches(init_sd, config$batches)
+
   # Get the code
   code <- code_creator(config, kernel_code, dat, algo = config["algo"])
 
@@ -276,6 +299,7 @@ gpu_mcmc <- function(
     init = init,
     init_mean = minit,
     init_sd = init_sd,
+    init_cov = init_cov,
     dat = dat
   )
 
