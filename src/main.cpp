@@ -20,8 +20,8 @@ struct Odata {
   Ovec<cl_uint> rng;
   // The arrays for the mean pars
   Ovec<rtype> aux_mean;
-  // The arrays for the standard deviation pars
-  Ovec<rtype> aux_sd;
+  // The arrays for the covariance pars
+  Ovec<rtype> aux_cov;
   // The arrays for the rejection statistics
   Ovec<rtype> accepts;
   // The arrays for the batch info
@@ -279,15 +279,6 @@ void fmcmc_calc(
     }
   }
 
-  // Loop over batches to calculate the cholesky matrix
-  // the number of batches is not dependent on work-items,
-  // and will always be less than or equal to the number of parameters
-  // so this the number of operations here will be dominated by the above
-  // calculation of covariance
-  for (std::vector<arma::mat>::iterator cmat = batch_cov.begin(); cmat != batch_cov.end(); cmat++) {
-    *cmat = arma::chol(*cmat, "lower");
-  }
-
   // Update jump after the burn_sd
   rtype sd_mult = config["sd_mult"];
   rtype bvar;
@@ -360,23 +351,44 @@ void fmcmc_calc(
     ocl.finish();
     */
 
-
-    rtype *aux_sd, *aux_mean;
+    // Here's the mean
+    rtype *aux_mean;
     for (int d = 0; d < ocl.ndev ; d++) {
       aux_mean = odat.aux_mean.getv(d);
-      aux_sd   = odat.aux_sd.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
         *aux_mean = m1.at(p);
-        *aux_sd   = m2.at(p) * sd_mult;
-
         aux_mean++;
-        aux_sd++;
+      }
+    }
+
+    // Loop over batches to calculate the cholesky matrix, at write it to the
+    // ovec to be written to the buffer.
+    // The number of batches is not dependent on work-items, and will always be
+    // less than or equal to the number of parameters so this the number of
+    // operations here will be dominated by the above calculation of covariance
+    rtype *aux_cov;
+    for (int d = 0; d < ocl.ndev ; d++) {
+      aux_cov = odat.aux_cov.getv(d);
+      p = 0;
+      for (int bi = 0; bi < (int)batches.length(); bi++) {
+        bnum = batches.at(bi);
+        cmat = &batch_cov.at(bi);
+        // Calculate the cholesky decomposition
+        *cmat = arma::chol(*cmat, "lower");
+
+        for (int row = 0; row < bnum; row++) {
+          *aux_cov = cmat->at(row, row);
+          for (int col = 0; col < bnum; col++) {
+            *aux_cov = cmat->at(row, col);
+            aux_cov++;
+          }
+        }
       }
     }
     // Write the jump buffer
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
-    ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_cov);
     ocl.finish();
   }
 }
@@ -387,7 +399,7 @@ Odata ocl_setup(
   List          &dat,
   NumericVector &init,
   NumericVector &init_mean,
-  NumericVector &init_sd,
+  NumericVector &init_cov,
   IntegerVector &batches,
   IntegerVector &sampling_type
 ) {
@@ -401,7 +413,7 @@ Odata ocl_setup(
   // Add column for the mean of the proposal distributions
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
   // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_cov.length(), false);
   // Add column to hold the average rejection states
   ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
   // Add column to hold the batch infamtion 
@@ -447,7 +459,7 @@ Odata ocl_setup(
     Ovec<cl_uint>(&ocl, 2),
     // The arrays for the mean parameters
     Ovec<rtype>(&ocl, 3),
-    // The arrays for the sd parameters
+    // The arrays for the covaraince parameters
     Ovec<rtype>(&ocl, 4),
     // The arrays for the rejection statistics
     Ovec<rtype>(&ocl, 5),
@@ -469,27 +481,31 @@ Odata ocl_setup(
     par_init   = odat.par.getv(d);
     rng_init   = odat.rng.getv(d);
     mean_init  = odat.aux_mean.getv(d);
-    jump_init  = odat.aux_sd.getv(d);
+    jump_init  = odat.aux_cov.getv(d);
     rej_init   = odat.accepts.getv(d);
     batch_init = odat.batches.getv(d);
     stype_init = odat.stype.getv(d);
 
-    // Vectors which are not dependent on work-items/chains
+    // Initialize the batch information
     for (int i = 0; i < batches.length(); i++) {
       *batch_init = batches.at(i);
       batch_init++;
     }
+    // Initialize the sampler type
     for (int i = 0; i < sampling_type.size(); i++) {
       *stype_init = sampling_type.at(i);
       stype_init++;
     }
-
+    // initialize the covariance vector
+    for (int j = 0; j < init_cov.length(); j++)
+    {
+      *jump_init = init_cov[j];
+      jump_init++;
+    }
     // Loop through parameter-specific inits
     for (int j = 0; j < cfg.NPARS; j++)
     {
-      *jump_init = init_sd[j];
       *mean_init = init_mean[j];
-      jump_init++;
       mean_init++;
     }
 
@@ -519,7 +535,7 @@ Odata ocl_setup(
   ocl.write_buffer<Ovec<rtype>&>(odat.par);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.rng);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
-  ocl.write_buffer<Ovec<rtype>&>(odat.aux_sd);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_cov);
   ocl.write_buffer<Ovec<rtype>&>(odat.accepts);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.batches);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.stype);
@@ -589,7 +605,7 @@ List full_mcmc
   // Get all platforms (devices)
   OclHandler ocl(dlist, kernel_code);
   // Initialize the buffers on the devices
-  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, init_sd, batches, sampling_type);
+  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, init_cov, batches, sampling_type);
 
   // Set the numeric vector that will hold all the samples
   // Extra cols:
