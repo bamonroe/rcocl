@@ -11,6 +11,15 @@ Rcpp::Rostream<true>&  Rcpp::Rcout = Rcpp::Rcpp_cout_get();
 Rcpp::Rostream<false>& Rcpp::Rcerr = Rcpp::Rcpp_cerr_get();
 #endif
 
+// clinfo
+void clinfo();
+RcppExport SEXP _rcocl_clinfo() {
+BEGIN_RCPP
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    clinfo();
+    return R_NilValue;
+END_RCPP
+}
 // post_diag
 NumericMatrix post_diag(int n, int m, NumericMatrix samples);
 RcppExport SEXP _rcocl_post_diag(SEXP nSEXP, SEXP mSEXP, SEXP samplesSEXP) {
@@ -42,6 +51,7 @@ END_RCPP
 }
 
 static const R_CallMethodDef CallEntries[] = {
+    {"_rcocl_clinfo", (DL_FUNC) &_rcocl_clinfo, 0},
     {"_rcocl_post_diag", (DL_FUNC) &_rcocl_post_diag, 3},
     {"_rcocl_full_mcmc", (DL_FUNC) &_rcocl_full_mcmc, 6},
     {NULL, NULL, 0}

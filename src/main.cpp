@@ -8,8 +8,6 @@
 #include "main.hpp"
 #endif
 
-#define __CL_ENABLE_EXCEPTIONS
-
 using namespace Rcpp;
 
 // There are key vectors of values that need to be carried around, we
