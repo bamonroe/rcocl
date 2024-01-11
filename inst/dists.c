@@ -73,6 +73,43 @@ float rnorm(uint* s, float mean, float sd)
 	return qnorm(ru, mean, sd);
 };
 
+
+//@param rng     poitner to rng state
+//@param mean    the vector of means
+//@param cov_mat the Cholesky decomposition of the covariance matrix
+//@param value   the array where the values will be saved
+//@param dimsize the dimension of the covariance matrix
+void mvrnorm(
+  uint*  rng,
+  float* mean,
+  float* cov_mat,
+  float* value,
+  int    dimsize
+){
+  int a, b, ai;
+  float norm_value;
+
+  for (int nvec_i = 0; nvec_i < dimsize; nvec_i++) {
+    // Get a random normal number
+    norm_value = rnorm(rng, 0.0, 1.0);
+    for (int avec_i = 0; avec_i < dimsize; avec_i++) {
+      // This seems odd, but it's the index in A of the row and column
+      // A is a symmetric matrix
+      a = avec_i;
+      b = nvec_i;
+      if (nvec_i > avec_i) {
+        a = nvec_i;
+        b = avec_i;
+      }
+      ai = (a + 1) * (a + 2) / 2 - a - 1 + b;
+      value[avec_i] += norm_value * cov_mat[ai];
+    }
+    // Add the mean to the random numbers
+    value[nvec_i] += mean[nvec_i];
+  }
+}
+
+
 // This is the regularized beta function, in log form
 float lbeta(float a, float b)
 {

@@ -199,15 +199,19 @@ code_creator <- function(config, kernel_code, dat, algo) {
   # warn them, but they shouldn't be doing this and probably don't mean to be.
   constants <- config$constants
   nc <- names(constants)
-  reserved_constants <- c("NPAR", "MCMC_RUNS")
+  reserved_constants <- c("NPAR", "MCMC_RUNS", "BATCHMAX", "BATCHA")
   if (any(nc %in% reserved_constants)) {
     msg <- paste0("The following names cannot be used as constants:\n")
     msg <- paste0(msg, paste(nc[nc %in% reserved_constants], collapse = ",\n"))
     stop(msg)
   }
   # Anyway, let's add a few more
+  mbatches <- max(config$batches)
+
   constants["NPAR"]      <- config$npar
   constants["MCMC_RUNS"] <- config$mcmc_runs
+  constants["BATCHMAX"]  <- mbatches
+  constants["BATCHA"]    <- mbatches * (mbatches + 1)/2
 
   # The kernel_code can be a file name
   if (file.exists(kernel_code)) {

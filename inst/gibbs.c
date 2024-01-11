@@ -8,7 +8,7 @@ void kernel gibbs (
   global   float* par,
   global   uint*  rng_state,
   constant float* aux_mean,
-  constant float* aux_sd,
+  constant float* aux_cov,
   global   float* accept,
   constant uint* batches,
   constant uint* sample_type,
@@ -28,12 +28,6 @@ void kernel gibbs (
     ppars[i] = pars[i];
   }
 
-  // The jump vector for this model
-  float jvec[NPAR];
-  for (int i = 0; i < NPAR; i++) {
-    jvec[i] = aux_sd[i];
-  }
-
   // The acceptance rate for each parameter
   float avec[NPAR];
   for (int i = 0; i < NPAR; i++) {
@@ -44,8 +38,7 @@ void kernel gibbs (
   float final_proposed, final_current, resolve, ratio;
 
   // Keep track of the proposed and current prior and posterior
-  float proposed;
-  float current;
+  float proposed, current;
 
   // Ensure we're dealing with real numbers here
   current = isnan(current) ? -FLT_MAX : current;
@@ -86,6 +79,20 @@ void kernel gibbs (
 
       // Use the metropolis algorithm
       if (stype == 0) {
+
+        // Propose new values for the parameters in this batch
+        jump_adjust = 0;
+        for (int i = 0; i < bpars; i++) {
+          #if USEMEAN > 0
+          ppars[pari + i] = rnorm(&s, aux_mean[pari + i],   aux_cov[pari + i]);
+          ja0 = ldnorm(pars[pari + i],  aux_mean[pari + i], aux_cov[pari + i]);
+          ja1 = ldnorm(ppars[pari + i], aux_mean[pari + i], aux_cov[pari + i]);
+          jump_adjust += ja0 - ja1;
+          #else
+          ppars[pari + i] = rnorm(&s, pars[pari + i], aux_cov[pari + i]);
+          #endif
+        }
+
         // Get the current value of the conditional posterior
         @@function_name@@ (
           &current,
@@ -96,19 +103,6 @@ void kernel gibbs (
           &s,
           @@fn_user_args@@
         );
-        // Propose new values for the parameters in this batch
-        jump_adjust = 0;
-        for (int i = 0; i < bpars; i++) {
-          #if USEMEAN > 0
-          ppars[pari + i] = rnorm(&s, aux_mean[pari + i], jvec[pari + i]);
-          ja0 = ldnorm(pars[pari + i],  aux_mean[pari + i], jvec[pari + i]);
-          ja1 = ldnorm(ppars[pari + i], aux_mean[pari + i], jvec[pari + i]);
-          jump_adjust += ja0 - ja1;
-          #else
-          ppars[pari + i] = rnorm(&s, pars[pari + i], jvec[pari + i]);
-          #endif
-        }
-
         // Get the value of the proposed conditional posterior
         @@function_name@@ (
           &proposed,
@@ -121,22 +115,7 @@ void kernel gibbs (
         );
         // Take the difference
         ratio   = proposed - current;
-
-        /*
-        if (gid == 0 & batch == 1) {
-          printf("bpars: %d\n",  bpars);
-          printf("par: %f %f\n",  pars[pari], pars[pari + 1]);
-          printf("ppar: %f %f\n", ppars[pari], ppars[pari + 1]);
-          printf("m1: %f %f\n", aux_mean[pari], aux_mean[pari + 1]);
-          printf("j1: %f %f\n", jvec[pari], jvec[pari + 1]);
-          printf("ja0: %f\n", ja0);
-          printf("ja1: %f\n", ja1);
-          printf("ratio: %f\n", ratio);
-          printf("jump_adj: %f\n", jump_adjust);
-          printf("\n\n");
-        }
-        */
-
+        // Adjust for the denisty of the proposal distribution
         ratio += jump_adjust;
         // Get the min BEFORE exponentiation to avoid overflow
         ratio   = min((float) 0.0, ratio);
