@@ -8,8 +8,13 @@
 #define BETA_STOP 1.0e-7
 #define BETA_TINY 1.0e-30
 
+#ifndef BATCHMAX
+#define BATCHMAX 10
+#endif
+
 // From Xorshift RNGs
 // George Marsaglia
+// https://doi.org/10.18637/jss.v008.i14
 float runif(uint* s) {
 	// uint in OpenCL is 32 bit
 	uint y = *s;
@@ -73,41 +78,196 @@ float rnorm(uint* s, float mean, float sd)
 	return qnorm(ru, mean, sd);
 };
 
+// get the index in the array representing the lower-triangle of a symmetric matrix
+int sym_index(int row, int col) {
+  if (row >= col)
+    return (row + 1) * (row + 2) / 2 - 1 - row + col;
+  else
+    return (col + 1) * (col + 2) / 2 - 1 - col + row;
+}
 
-//@param rng     poitner to rng state
-//@param mean    the vector of means
-//@param cov_mat the Cholesky decomposition of the covariance matrix
-//@param value   the array where the values will be saved
-//@param dimsize the dimension of the covariance matrix
+//' @param input the (lower triangle) input matrix
+//' @param lower_chol the lower triangle Cholesky decomposition of the matrix
+//' @param dim the dimension size of the matrix
+void cholesky(float* input, float* lower_chol, int dim) {
+  // Algorithm borrowed for wikipedia creative commons
+  // https://en.wikipedia.org/wiki/Cholesky_decomposition#The_Cholesky%E2%80%93Banachiewicz_and_Cholesky%E2%80%93Crout_algorithms
+
+  int i, j, k;
+  float sum;
+
+  for (i = 0; i < dim; i++) {
+    for (j = 0; j <= i; j++) {
+      sum = 0.0;
+
+      for (k = 0; k < j; k++) {
+        sum += lower_chol[sym_index(i, k)] * lower_chol[sym_index(j, k)];
+      }
+
+      if (i == j) {
+        lower_chol[sym_index(i, j)] = sqrt(input[sym_index(i, i)] - sum);
+      } else {
+        lower_chol[sym_index(i, j)] = (1.0 / lower_chol[sym_index(j, j)] * (input[sym_index(i, j)] - sum));
+      }
+    }
+  }
+}
+
+//' @param lower_chol the lower triangle Cholesky decomposition of the matrix
+//' @param dim the dimension size of the matrix
+float determinant_chol(float *lower_chol, int dim){
+  // Note
+  // det(sigma) = det(LL^T) = det(L)det(L^T)
+  // where sigma is a positive definite symmetric matrix (it'll typically be a
+  // covariance matrix for our purposes), L is a lower triangle matrix and L^T
+  // is it's transpose. L is found by a Cholesky decomposition of the matrix
+  // sigma.
+  // Note also:
+  // det(L) = det(L^T)
+  float out = 0;
+  for (int i = 0; i < dim; i++) {
+    out += log(lower_chol[sym_index(i, i)]);
+  }
+  out *= 2;
+  out = exp(out);
+
+  return out;
+};
+
+//' @param lower_chol the lower triangle Cholesky decomposition of the matrix
+//' @param out the output matrix - a lower triangle as it's assumed symmetric positive definite
+//' @param dim the dimension size of the matrix
+void inverse_chol(float *lower_chol, float* output, int dim){
+  // Note
+  // M = LL^T
+  // M^(-1) = L^(-T)L^(-1)
+  float x;
+  // This solves for the inverse of the lower triangular matrix using forward
+  // substitution
+  // https://en.wikipedia.org/wiki/Triangular_matrix#Forward_substitution
+  for (int col = 0; col < dim; col++) {
+    for (int row = col; row < dim; row++) {
+      x = row == col ? 1.0 : 0;
+      for (int back = col; back < row; back++) {
+        x -= lower_chol[sym_index(row, back)] * output[sym_index(back, col)];
+      }
+      output[sym_index(row, col)] = x / lower_chol[sym_index(row, row)];
+    }
+  }
+  // This is the (L^(-1))^T %*% L^(-1)
+  // In place! (other than the x float)
+  for (int row = 0; row < dim; row++) {
+    for (int col = 0; col <= row; col++) {
+      x = 0;
+      for (int scan_row = row; scan_row < dim ; scan_row++) {
+        x += output[sym_index(scan_row, row)] * output[sym_index(scan_row, col)];
+      }
+      output[sym_index(row, col)] = x;
+    }
+  }
+};
+
+//' @param rng        pointer to rng state
+//' @param mean       the vector of means
+//' @param lower_chol the lower triangle Cholesky decomposition of the matrix
+//' @param output     the array where the values will be saved
+//' @param dim        the dimension of the covariance matrix
 void mvrnorm(
   uint*  rng,
   float* mean,
-  float* cov_mat,
-  float* value,
-  int    dimsize
+  float* lower_chol,
+  float* output,
+  int    dim
 ){
-  int a, b, ai;
-  float norm_value;
 
-  for (int nvec_i = 0; nvec_i < dimsize; nvec_i++) {
+  float norm_value;
+  int nvec_i, avec_i;
+
+  for (avec_i = 0; avec_i < dim; avec_i++) {
+    output[avec_i] = 0;
+  }
+
+  for (nvec_i = 0; nvec_i < dim; nvec_i++) {
     // Get a random normal number
     norm_value = rnorm(rng, 0.0, 1.0);
-    for (int avec_i = 0; avec_i < dimsize; avec_i++) {
-      // This seems odd, but it's the index in A of the row and column
-      // A is a symmetric matrix
-      a = avec_i;
-      b = nvec_i;
-      if (nvec_i > avec_i) {
-        a = nvec_i;
-        b = avec_i;
-      }
-      ai = (a + 1) * (a + 2) / 2 - a - 1 + b;
-      value[avec_i] += norm_value * cov_mat[ai];
+    for (avec_i = nvec_i; avec_i < dim; avec_i++) {
+      output[avec_i] += norm_value * lower_chol[sym_index(avec_i, nvec_i)];
     }
     // Add the mean to the random numbers
-    value[nvec_i] += mean[nvec_i];
+    output[nvec_i] += mean[nvec_i];
   }
 }
+
+//' @param xmat       the vector representing one draw from the mvnorm distribution
+//' @param mean       the vector of means
+//' @param lower_chol the lower triangle Cholesky decomposition of the matrix
+//' @param dim        the dimension of the covariance matrix
+float lmvdnorm(float* xmat, float* mean, float* lower_chol, int dim){
+
+  float inverse_sigma[BATCHMAX * (BATCHMAX + 1) / 2];
+  inverse_chol(lower_chol, inverse_sigma, dim);
+
+  float output = 0, buf = 0;
+
+  // This is:
+  // (x - mean)^T %*% inverse_sigma %*% (x - mean)
+  // this collapses to a scalar value. The below is worked out such that we
+  // don't need to store the intermediate result of (x - mean)^T %*% inverse_sigma
+
+  for (int col = 0; col < dim; col++) {
+    buf = 0;
+    for (int row = 0; row < dim; row++) {
+      buf += (xmat[row] - mean[row]) * inverse_sigma[sym_index(row, col)];
+    }
+    output += buf * (xmat[col] - mean[col]);
+  }
+
+  output *= -.5;
+
+  // Now add the left term
+  // square root of 2 * pi raised to the power of the dimensions
+  output += - log(SQ2PI) * dim;
+
+  // add the inverse of the square root of the determinant
+  output += -.5 * log(determinant_chol(lower_chol, dim));
+
+  return  output;
+};
+
+// Log multivariate normal density, but where inverse of the covariance matrix and the determinant of the covariance matrix are supplied
+//' @param xmat          the vector representing one draw from the mvnorm distribution
+//' @param mean          the vector of means
+//' @param inverse_sigma the inverse of the covariance matrix
+//' @param det           the determinant of the covariance matrix
+//' @param dim           the dimension of the covariance matrix
+float lmvdnorm_inv_det(float* xmat, float* mean, float* inverse_sigma, float det, int dim){
+
+  float output = 0, buf = 0;
+
+  // This is:
+  // (x - mean)^T %*% inverse_sigma %*% (x - mean)
+  // this collapses to a scalar value. The below is worked out such that we
+  // don't need to store the intermediate result of (x - mean)^T %*% inverse_sigma
+
+  for (int col = 0; col < dim; col++) {
+    buf = 0;
+    for (int row = 0; row < dim; row++) {
+      buf += (xmat[row] - mean[row]) * inverse_sigma[sym_index(row, col)];
+    }
+    output += buf * (xmat[col] - mean[col]);
+  }
+
+  output *= -.5;
+
+  // Now add the left term
+  // square root of 2 * pi raised to the power of the dimensions
+  output += - log(SQ2PI) * dim;
+
+  // add the inverse of the square root of the determinant
+  output += -.5 * log(det);
+
+  return  output;
+};
 
 
 // This is the regularized beta function, in log form
