@@ -74,8 +74,8 @@ void fmcmc_display(
   Rcout  
     << "iter: "    << std::left << std::setw(6) << iter
     << " post: "   << std::left << std::setw(10) << post
-    << " par["     << show_sd << "]: " << std::left << std::setw(10) << par
-    << " sd["      << show_sd << "]: " << std::left << std::setw(10) << sd
+    << " par["     << show_sd << "]: " << std::right << std::setw(10) << std::setprecision(6) << std::fixed << par
+    << "  sd["     << show_sd << "]: " << std::left << std::setw(10) << std::setprecision(6) << std::fixed << sd  << std::left << std::setw(10)
     << " accept: " << std::left << std::setw(10) << accept
     << std::endl;
 
@@ -161,6 +161,13 @@ float cond_igamma(float data_mean, float cond_sd, int n) {
   return out;
 }
 
+int sym_index(int row, int col) {
+  if (row >= col)
+    return (row + 1) * (row + 2) / 2 - 1 - row + col;
+  else
+    return (col + 1) * (col + 2) / 2 - 1 - col + row;
+}
+
 void fmcmc_calc(
   Odata &odat,
   bconf &cfg,
@@ -235,7 +242,10 @@ void fmcmc_calc(
   // Initialize them so we don't have to make a new matrix in the below loop
   for (int bi = 0; bi < (int)batches.length(); bi++) {
     bnum = batches.at(bi);
-    batch_cov.push_back(arma::mat(bnum, bnum));
+    // Fill with zeros
+    arma::mat val(bnum, bnum);
+    val.zeros();
+    batch_cov.push_back(val);
   }
 
   // counter for the par number
@@ -246,9 +256,9 @@ void fmcmc_calc(
   // A pointer for the matrix that we're going to write to
   arma::mat* cmat;
 
-  for (int d = 0; d < ocl.ndev ; d++) {
-    par_row   = odat.par.getv(d);
-    for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+  for (int device = 0; device < ocl.ndev ; device++) {
+    par_row   = odat.par.getv(device);
+    for (int chain = 0; chain < ocl.work_items[device] ; chain++) {
       // Loop through all batches, covariance is only calcualted per-batch
       p = 0;
       for (int bi = 0; bi < (int)batches.length(); bi++) {
@@ -367,7 +377,7 @@ void fmcmc_calc(
     // The number of batches is not dependent on work-items, and will always be
     // less than or equal to the number of parameters so this the number of
     // operations here will be dominated by the above calculation of covariance
-    rtype *aux_cov;
+    rtype* aux_cov;
     for (int d = 0; d < ocl.ndev ; d++) {
       aux_cov = odat.aux_cov.getv(d);
       p = 0;
@@ -375,11 +385,11 @@ void fmcmc_calc(
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
         // Calculate the cholesky decomposition
-        *cmat = arma::chol(*cmat, "lower");
-
+        //*cmat = arma::chol(*cmat, "lower");
+        //Rcout << *cmat << std::endl;
         for (int row = 0; row < bnum; row++) {
           *aux_cov = cmat->at(row, row);
-          for (int col = 0; col < bnum; col++) {
+          for (int col = 0; col <= row; col++) {
             *aux_cov = cmat->at(row, col);
             aux_cov++;
           }
@@ -416,7 +426,7 @@ Odata ocl_setup(
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_cov.length(), false);
   // Add column to hold the average rejection states
   ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
-  // Add column to hold the batch infamtion 
+  // Add column to hold the batch infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false);
   // Add column to hold the sampling type infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false);
@@ -470,7 +480,7 @@ Odata ocl_setup(
   };
 
   // Initialize the parameter vector
-  rtype   *post_init, *par_init, *mean_init, *jump_init, *rej_init;
+  rtype   *post_init, *par_init, *mean_init, *cov_init, *rej_init;
   cl_uint *rng_init, *batch_init, *stype_init;
 
   int counter = 0;
@@ -481,7 +491,7 @@ Odata ocl_setup(
     par_init   = odat.par.getv(d);
     rng_init   = odat.rng.getv(d);
     mean_init  = odat.aux_mean.getv(d);
-    jump_init  = odat.aux_cov.getv(d);
+    cov_init   = odat.aux_cov.getv(d);
     rej_init   = odat.accepts.getv(d);
     batch_init = odat.batches.getv(d);
     stype_init = odat.stype.getv(d);
@@ -497,15 +507,15 @@ Odata ocl_setup(
       stype_init++;
     }
     // initialize the covariance vector
-    for (int j = 0; j < init_cov.length(); j++)
+    for (int i = 0; i < init_cov.length(); i++)
     {
-      *jump_init = init_cov[j];
-      jump_init++;
+      *cov_init = init_cov[i];
+      cov_init++;
     }
     // Loop through parameter-specific inits
-    for (int j = 0; j < cfg.NPARS; j++)
+    for (int i = 0; i < cfg.NPARS; i++)
     {
-      *mean_init = init_mean[j];
+      *mean_init = init_mean[i];
       mean_init++;
     }
 

@@ -208,10 +208,10 @@ code_creator <- function(config, kernel_code, dat, algo) {
   # Anyway, let's add a few more
   mbatches <- max(config$batches)
 
-  constants["NPAR"]      <- config$npar
-  constants["MCMC_RUNS"] <- config$mcmc_runs
-  constants["BATCHMAX"]  <- mbatches
-  constants["BATCHA"]    <- mbatches * (mbatches + 1)/2
+  constants["NPAR"]           <- config$npar
+  constants["MCMC_RUNS"]      <- config$mcmc_runs
+  constants["BATCHMAX"]       <- mbatches
+  constants["BATCH_TRIANGLE"] <- mbatches * (mbatches + 1)/2
 
   # The kernel_code can be a file name
   if (file.exists(kernel_code)) {

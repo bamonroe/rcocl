@@ -2,6 +2,32 @@
 #define USEMEAN 0
 #endif
 
+#ifndef BATCHMAX
+#define BATCHMAX 10
+#endif
+#ifndef BATCH_TRIANGLE
+#define BATCH_TRIANGLE (BATCHMAX * (BATCHMAX + 1) / 2)
+#endif
+
+
+
+void plot_lt(float* mat, int dim) {
+  for (int row = 0; row < dim; row++) {
+    for (int col = 0; col <= row; col++) {
+      printf("%f ", mat[sym_index(row, col)]);
+    }
+      printf("\n");
+  }
+  printf("\n");
+}
+void plot_vec(float* mat, int dim) {
+  for (int row = 0; row < dim; row++) {
+    printf("%f ", mat[row]);
+  }
+  printf("\n");
+}
+
+
 void kernel gibbs (
   // first two args are mandatory
   global   float* post_out,
@@ -53,9 +79,16 @@ void kernel gibbs (
 
   int check = 0;
 
-  float ja0 = 0;
-  float ja1 = 0;
+  float current_den = 0;
+  float proposed_den = 0;
   float jump_adjust = 0;
+
+  // Create buffers for the matrix operations
+  float mean_buffer[BATCHMAX];
+  float cov_buffer[BATCH_TRIANGLE];
+  float chol_buffer[BATCH_TRIANGLE];
+  float inv_buffer[BATCH_TRIANGLE];
+  float det;
 
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is Gibbs sampling with an embedded Metropolis Hastings algorithm
@@ -82,15 +115,39 @@ void kernel gibbs (
 
         // Propose new values for the parameters in this batch
         jump_adjust = 0;
-        for (int i = 0; i < bpars; i++) {
-          #if USEMEAN > 0
-          ppars[pari + i] = rnorm(&s, aux_mean[pari + i],   aux_cov[pari + i]);
-          ja0 = ldnorm(pars[pari + i],  aux_mean[pari + i], aux_cov[pari + i]);
-          ja1 = ldnorm(ppars[pari + i], aux_mean[pari + i], aux_cov[pari + i]);
-          jump_adjust += ja0 - ja1;
-          #else
-          ppars[pari + i] = rnorm(&s, pars[pari + i], aux_cov[pari + i]);
-          #endif
+
+        // Copy the mean and covariance into private memory
+        for (int row = 0; row < bpars; row++) {
+          mean_buffer[row] = aux_mean[pari + row];
+          for (int col = 0; col <= row; col++) {
+            cov_buffer[sym_index(row, col)] = aux_cov[pari + sym_index(row, col)];
+          }
+        }
+
+        // Get the cholesky decomposition
+        cholesky(cov_buffer, chol_buffer, bpars);
+        // Get the inverse of the covariance matrix - for the density
+        inverse_chol(chol_buffer, inv_buffer, bpars);
+        // Get the determinant of the covariance matrix
+        det = ldeterminant_chol(chol_buffer, bpars);
+
+        #if USEMEAN > 0
+        // Get the random values
+        mvrnorm(&s, mean_buffer, chol_buffer, &ppars[pari], bpars);
+        // Get the density of the current and proposed parameters
+        current_den  = lmvdnorm_inv_det(&pars[pari],  mean_buffer, inv_buffer, det, bpars);
+        proposed_den = lmvdnorm_inv_det(&ppars[pari], mean_buffer, inv_buffer, det, bpars);
+        jump_adjust  = current_den - proposed_den;
+        #else
+        // Get the random values
+        mvrnorm(&s, &pars[pari], chol_buffer, &ppars[pari], bpars);
+        #endif
+
+        if (gid == 1) {
+          //printf("%d %d", bpars, BATCH_TRIANGLE);
+          //plot_lt(chol_buffer, bpars);
+          //plot_lt(cov_buffer, bpars);
+          //printf("determinant: %f\t%f %f\n", det, current_den, proposed_den);
         }
 
         // Get the current value of the conditional posterior
@@ -158,21 +215,6 @@ void kernel gibbs (
         }
         out_post += current;
       }
-
-      //if (gid == 0 && (!isfinite(out_post))) {
-        //printf("gid: %d\n", gid);
-        //printf("batch %d\t stype %d\tgid %d\n", batch, stype, gid);
-        //printf("currrnt %.8f \n", current);
-        //printf("proposed %.8f\n", proposed);
-
-        //for (int bp = 0; bp < bpars; bp++) {
-        //	printf("par[%d] %f\t", bp, pars[bp]);
-        //}
-        ////for (int bp = POP * MODPAR; bp < POP * MODPAR + 12; bp++) {
-        ////	printf("par[%d] %f\t", bp, exp(pars[bp]));
-        ////}
-        //printf("\n");
-        //check = 1;
 
       // increment pari for the number of parameters in this batch
       pari += bpars;

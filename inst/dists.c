@@ -8,6 +8,14 @@
 #define BETA_STOP 1.0e-7
 #define BETA_TINY 1.0e-30
 
+// Constants for buffer sizes
+#ifndef BATCHMAX
+#define BATCHMAX 10
+#endif
+#ifndef BATCH_TRIANGLE
+#define BATCH_TRIANGLE (BATCHMAX * (BATCHMAX + 1) / 2)
+#endif
+
 #ifndef BATCHMAX
 #define BATCHMAX 10
 #endif
@@ -89,7 +97,11 @@ int sym_index(int row, int col) {
 //' @param input the (lower triangle) input matrix
 //' @param lower_chol the lower triangle Cholesky decomposition of the matrix
 //' @param dim the dimension size of the matrix
-void cholesky(float* input, float* lower_chol, int dim) {
+void cholesky(
+  float* input,
+  float* lower_chol,
+  int dim
+){
   // Algorithm borrowed for wikipedia creative commons
   // https://en.wikipedia.org/wiki/Cholesky_decomposition#The_Cholesky%E2%80%93Banachiewicz_and_Cholesky%E2%80%93Crout_algorithms
 
@@ -115,7 +127,10 @@ void cholesky(float* input, float* lower_chol, int dim) {
 
 //' @param lower_chol the lower triangle Cholesky decomposition of the matrix
 //' @param dim the dimension size of the matrix
-float determinant_chol(float *lower_chol, int dim){
+float ldeterminant_chol(
+  float *lower_chol,
+  int dim
+){
   // Note
   // det(sigma) = det(LL^T) = det(L)det(L^T)
   // where sigma is a positive definite symmetric matrix (it'll typically be a
@@ -129,7 +144,6 @@ float determinant_chol(float *lower_chol, int dim){
     out += log(lower_chol[sym_index(i, i)]);
   }
   out *= 2;
-  out = exp(out);
 
   return out;
 };
@@ -137,7 +151,11 @@ float determinant_chol(float *lower_chol, int dim){
 //' @param lower_chol the lower triangle Cholesky decomposition of the matrix
 //' @param out the output matrix - a lower triangle as it's assumed symmetric positive definite
 //' @param dim the dimension size of the matrix
-void inverse_chol(float *lower_chol, float* output, int dim){
+void inverse_chol(
+  float *lower_chol,
+  float* output,
+  int dim
+){
   // Note
   // M = LL^T
   // M^(-1) = L^(-T)L^(-1)
@@ -188,7 +206,7 @@ void mvrnorm(
   }
 
   for (nvec_i = 0; nvec_i < dim; nvec_i++) {
-    // Get a random normal number
+    // Get a random standard normal number
     norm_value = rnorm(rng, 0.0, 1.0);
     for (avec_i = nvec_i; avec_i < dim; avec_i++) {
       output[avec_i] += norm_value * lower_chol[sym_index(avec_i, nvec_i)];
@@ -202,9 +220,14 @@ void mvrnorm(
 //' @param mean       the vector of means
 //' @param lower_chol the lower triangle Cholesky decomposition of the matrix
 //' @param dim        the dimension of the covariance matrix
-float lmvdnorm(float* xmat, float* mean, float* lower_chol, int dim){
+float lmvdnorm(
+  float* xmat,
+  float* mean,
+  float* lower_chol,
+  int dim
+){
 
-  float inverse_sigma[BATCHMAX * (BATCHMAX + 1) / 2];
+  float inverse_sigma[BATCH_TRIANGLE];
   inverse_chol(lower_chol, inverse_sigma, dim);
 
   float output = 0, buf = 0;
@@ -229,7 +252,7 @@ float lmvdnorm(float* xmat, float* mean, float* lower_chol, int dim){
   output += - log(SQ2PI) * dim;
 
   // add the inverse of the square root of the determinant
-  output += -.5 * log(determinant_chol(lower_chol, dim));
+  output += -.5 * ldeterminant_chol(lower_chol, dim);
 
   return  output;
 };
@@ -240,7 +263,13 @@ float lmvdnorm(float* xmat, float* mean, float* lower_chol, int dim){
 //' @param inverse_sigma the inverse of the covariance matrix
 //' @param det           the determinant of the covariance matrix
 //' @param dim           the dimension of the covariance matrix
-float lmvdnorm_inv_det(float* xmat, float* mean, float* inverse_sigma, float det, int dim){
+float lmvdnorm_inv_det(
+  float* xmat,
+  float* mean,
+  float* inverse_sigma,
+  float det,
+  int dim
+){
 
   float output = 0, buf = 0;
 
@@ -264,7 +293,7 @@ float lmvdnorm_inv_det(float* xmat, float* mean, float* inverse_sigma, float det
   output += - log(SQ2PI) * dim;
 
   // add the inverse of the square root of the determinant
-  output += -.5 * log(det);
+  output += -.5 * det;
 
   return  output;
 };
