@@ -251,23 +251,37 @@ code_creator <- function(config, kernel_code, dat, algo) {
 
 # Turn the init_sd vector into a vector holding the covariance information
 # initially assuming that parameters are not correlated
-cov_batches <- function(init_sd, batches) {
+get_covinfo <- function(init_sd, batches) {
   # Pre-allocate just because it can get large
-  cov_vec    <- vector("numeric", length = sum(batches * (batches + 1)/2))
+  invcov    <- vector("numeric", length = sum(batches * (batches + 1)/2))
+  cholesky  <- vector("numeric", length = sum(batches * (batches + 1)/2))
+  logdet    <- vector("numeric", length = length(batches))
   # This can get large for a large batch
   diag_index <- cumsum(1:max(batches))
   # Each batch defines a covariance matrix, there is no covariance between batches
   par_end <- 0
-  for (batch in batches) {
+  for (bi in seq_along(batches)) {
+    batch <- batches[bi]
     par_start <- par_end + 1
     par_end   <- par_start + batch - 1
+
+    # The covariance matrix
+    covmat  <- diag(init_sd[par_start:par_end]^2)
+    # The Choleskey decomposition
+    cholmat <- t(chol(covmat))
+    # The inverse of the covariance matrix
+    #invcovmat <- solve(covmat)
+    invcovmat <- covmat
+    # The log-determinant of the covariance matrix
+    logdet[bi] <- determinant(covmat, logarithm = TRUE)$modulus
+
     for (row in 1:batch) {
       vec_pos <- par_start + diag_index[row] - 1
-      rval    <- init_sd[par_start + row - 1]
-      cov_vec[vec_pos] <- rval^2
+      invcov[vec_pos] <- invcovmat[row, row]
+      cholesky[vec_pos] <- cholmat[row, row]
     }
   }
-  cov_vec
+  list(invcov = invcov, cholesky = cholesky, logdet = logdet)
 }
 
 #' @title Run MCMC sampler on gpu
@@ -291,7 +305,8 @@ gpu_mcmc <- function(
   init   <- clean_conf$init
   minit  <- clean_conf$minit
 
-  init_cov <- cov_batches(init_sd, config$batches)
+  # Get the initial inverse covariance, cholesky decomposition, and log-determinant
+  covinfo <- get_covinfo(init_sd, config$batches)
 
   # Get the code
   code <- code_creator(config, kernel_code, dat, algo = config["algo"])
@@ -302,8 +317,7 @@ gpu_mcmc <- function(
     config = config,
     init = init,
     init_mean = minit,
-    init_sd = init_sd,
-    init_cov = init_cov,
+    covinfo = covinfo,
     dat = dat
   )
 

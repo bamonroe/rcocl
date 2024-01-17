@@ -21,7 +21,11 @@ struct Odata {
   // The arrays for the mean pars
   Ovec<rtype> aux_mean;
   // The arrays for the covariance pars
-  Ovec<rtype> aux_cov;
+  Ovec<rtype> aux_invcov;
+  // The arrays for the covariance pars
+  Ovec<rtype> aux_chol;
+  // The arrays for the covariance pars
+  Ovec<rtype> aux_logdet;
   // The arrays for the rejection statistics
   Ovec<rtype> accepts;
   // The arrays for the batch info
@@ -379,7 +383,7 @@ void fmcmc_calc(
     // operations here will be dominated by the above calculation of covariance
     rtype* aux_cov;
     for (int d = 0; d < ocl.ndev ; d++) {
-      aux_cov = odat.aux_cov.getv(d);
+      aux_cov = odat.aux_invcov.getv(d);
       p = 0;
       for (int bi = 0; bi < (int)batches.length(); bi++) {
         bnum = batches.at(bi);
@@ -398,7 +402,7 @@ void fmcmc_calc(
     }
     // Write the jump buffer
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
-    ocl.write_buffer<Ovec<rtype>&>(odat.aux_cov);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_invcov);
     ocl.finish();
   }
 }
@@ -409,10 +413,14 @@ Odata ocl_setup(
   List          &dat,
   NumericVector &init,
   NumericVector &init_mean,
-  NumericVector &init_cov,
+  List          &covinfo,
   IntegerVector &batches,
   IntegerVector &sampling_type
 ) {
+
+  NumericVector init_invcov = covinfo["invcov"];
+  NumericVector init_chol   = covinfo["cholesky"];
+  NumericVector init_logdet = covinfo["logdet"];
 
   // Add the posterior column
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true);
@@ -422,8 +430,14 @@ Odata ocl_setup(
   ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
   // Add column for the mean of the proposal distributions
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
+
   // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_cov.length(), false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_invcov.length(), false);
+  // Add column for the standard deviation of the proposal distributions
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_chol.length(), false);
+  // Add column for the standard deviation of the proposal distributions
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false);
+
   // Add column to hold the average rejection states
   ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
   // Add column to hold the batch infamtion
@@ -469,18 +483,24 @@ Odata ocl_setup(
     Ovec<cl_uint>(&ocl, 2),
     // The arrays for the mean parameters
     Ovec<rtype>(&ocl, 3),
+
     // The arrays for the covaraince parameters
     Ovec<rtype>(&ocl, 4),
-    // The arrays for the rejection statistics
+    // The arrays for the covaraince parameters
     Ovec<rtype>(&ocl, 5),
+    // The arrays for the covaraince parameters
+    Ovec<rtype>(&ocl, 6),
+
+    // The arrays for the rejection statistics
+    Ovec<rtype>(&ocl, 7),
     // The arrays for the batch info
-    Ovec<cl_uint>(&ocl, 6),
+    Ovec<cl_uint>(&ocl, 8),
     // The arrays for the sampling type
-    Ovec<cl_uint>(&ocl, 7)
+    Ovec<cl_uint>(&ocl, 9)
   };
 
   // Initialize the parameter vector
-  rtype   *post_init, *par_init, *mean_init, *cov_init, *rej_init;
+  rtype   *post_init, *par_init, *mean_init, *invcov_init, *chol_init, *logdet_init, *rej_init;
   cl_uint *rng_init, *batch_init, *stype_init;
 
   int counter = 0;
@@ -491,7 +511,11 @@ Odata ocl_setup(
     par_init   = odat.par.getv(d);
     rng_init   = odat.rng.getv(d);
     mean_init  = odat.aux_mean.getv(d);
-    cov_init   = odat.aux_cov.getv(d);
+
+    invcov_init = odat.aux_invcov.getv(d);
+    chol_init   = odat.aux_chol.getv(d);
+    logdet_init = odat.aux_logdet.getv(d);
+
     rej_init   = odat.accepts.getv(d);
     batch_init = odat.batches.getv(d);
     stype_init = odat.stype.getv(d);
@@ -506,12 +530,21 @@ Odata ocl_setup(
       *stype_init = sampling_type.at(i);
       stype_init++;
     }
-    // initialize the covariance vector
-    for (int i = 0; i < init_cov.length(); i++)
+
+    // initialize the inverse covariance vector and cholesky decomposition 
+    for (int i = 0; i < init_invcov.length(); i++)
     {
-      *cov_init = init_cov[i];
-      cov_init++;
+      *invcov_init = init_invcov.at(i);
+      *chol_init   = init_chol.at(i);
+      invcov_init++;
+      chol_init++;
     }
+    // initialize the log-determinant of the covariance matrix
+    for (int i = 0; i < init_logdet.length(); i++) {
+      *logdet_init = init_logdet.at(i);
+      logdet_init++;
+    }
+
     // Loop through parameter-specific inits
     for (int i = 0; i < cfg.NPARS; i++)
     {
@@ -545,7 +578,11 @@ Odata ocl_setup(
   ocl.write_buffer<Ovec<rtype>&>(odat.par);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.rng);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
-  ocl.write_buffer<Ovec<rtype>&>(odat.aux_cov);
+  
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_invcov);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_chol);
+  ocl.write_buffer<Ovec<rtype>&>(odat.aux_logdet);
+
   ocl.write_buffer<Ovec<rtype>&>(odat.accepts);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.batches);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.stype);
@@ -561,8 +598,7 @@ Odata ocl_setup(
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
 //' @param init_mean   The initial value for the parameter mean
-//' @param init_sd     The initial value for the parameter sd
-//' @param init_cov    The initial covariance vector
+//' @param covinfo     The initial covariance information
 //' @param dat         rtype precision data
 // [[Rcpp::export]]
 List full_mcmc
@@ -571,9 +607,8 @@ List full_mcmc
   List config,
   NumericVector init,
   NumericVector init_mean,
-  NumericVector init_sd,
-  NumericVector init_cov,
-  List          dat
+  List covinfo,
+  List dat
 )
 {
   // Some variables for timekeeping
@@ -615,7 +650,7 @@ List full_mcmc
   // Get all platforms (devices)
   OclHandler ocl(dlist, kernel_code);
   // Initialize the buffers on the devices
-  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, init_cov, batches, sampling_type);
+  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, covinfo, batches, sampling_type);
 
   // Set the numeric vector that will hold all the samples
   // Extra cols:

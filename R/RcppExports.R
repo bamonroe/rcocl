@@ -21,10 +21,9 @@ post_diag <- function(n, m, samples) {
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param init_mean   The initial value for the parameter mean
-#' @param init_sd     The initial value for the parameter sd
-#' @param init_cov    The initial covariance vector
+#' @param covinfo     The initial covariance information
 #' @param dat         rtype precision data
-full_mcmc <- function(kernel_code, config, init, init_mean, init_sd, init_cov, dat) {
-    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, init_mean, init_sd, init_cov, dat)
+full_mcmc <- function(kernel_code, config, init, init_mean, covinfo, dat) {
+    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, init_mean, covinfo, dat)
 }
 

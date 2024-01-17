@@ -35,6 +35,8 @@ void kernel gibbs (
   global   uint*  rng_state,
   constant float* aux_mean,
   constant float* aux_cov,
+  constant float* aux_chol,
+  constant float* aux_logdet,
   global   float* accept,
   constant uint* batches,
   constant uint* sample_type,
