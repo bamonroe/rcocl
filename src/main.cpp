@@ -381,21 +381,30 @@ void fmcmc_calc(
     // The number of batches is not dependent on work-items, and will always be
     // less than or equal to the number of parameters so this the number of
     // operations here will be dominated by the above calculation of covariance
-    rtype* aux_cov;
+    rtype* aux_invcov, *aux_chol, *aux_logdet;
+    arma::mat invcov, cholmat;
+
+
     for (int d = 0; d < ocl.ndev ; d++) {
-      aux_cov = odat.aux_invcov.getv(d);
-      p = 0;
+
+      aux_invcov = odat.aux_invcov.getv(d);
+      aux_chol   = odat.aux_chol.getv(d);
+      aux_logdet = odat.aux_logdet.getv(d);
+
       for (int bi = 0; bi < (int)batches.length(); bi++) {
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
         // Calculate the cholesky decomposition
-        //*cmat = arma::chol(*cmat, "lower");
+        cholmat = arma::chol(*cmat, "lower");
+        invcov  = arma::inv_sympd(*cmat);
+        *aux_logdet = arma::log_det_sympd(*cmat);
         //Rcout << *cmat << std::endl;
         for (int row = 0; row < bnum; row++) {
-          *aux_cov = cmat->at(row, row);
           for (int col = 0; col <= row; col++) {
-            *aux_cov = cmat->at(row, col);
-            aux_cov++;
+            *aux_invcov = invcov.at(row, col);
+            *aux_chol   = cholmat.at(row, col);
+            aux_invcov++;
+            aux_chol++;
           }
         }
       }
@@ -403,6 +412,8 @@ void fmcmc_calc(
     // Write the jump buffer
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_invcov);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_chol);
+    ocl.write_buffer<Ovec<rtype>&>(odat.aux_logdet);
     ocl.finish();
   }
 }

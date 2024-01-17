@@ -33,13 +33,13 @@ void kernel gibbs (
   global   float* post_out,
   global   float* par,
   global   uint*  rng_state,
-  constant float* aux_mean,
-  constant float* aux_cov,
-  constant float* aux_chol,
-  constant float* aux_logdet,
+  global   float* aux_mean,
+  global   float* aux_invcov,
+  global   float* aux_chol,
+  global   float* aux_logdet,
   global   float* accept,
-  constant uint* batches,
-  constant uint* sample_type,
+  constant uint*  batches,
+  constant uint*  sample_type,
   // user args
   @@def_user_args@@
 )
@@ -85,13 +85,6 @@ void kernel gibbs (
   float proposed_den = 0;
   float jump_adjust = 0;
 
-  // Create buffers for the matrix operations
-  float mean_buffer[BATCHMAX];
-  float cov_buffer[BATCH_TRIANGLE];
-  float chol_buffer[BATCH_TRIANGLE];
-  float inv_buffer[BATCH_TRIANGLE];
-  float det;
-
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is Gibbs sampling with an embedded Metropolis Hastings algorithm
     // We do the embedded algorithm because we do not know if we can directly
@@ -118,27 +111,12 @@ void kernel gibbs (
         // Propose new values for the parameters in this batch
         jump_adjust = 0;
 
-        // Copy the mean and covariance into private memory
-        for (int row = 0; row < bpars; row++) {
-          mean_buffer[row] = aux_mean[pari + row];
-          for (int col = 0; col <= row; col++) {
-            cov_buffer[sym_index(row, col)] = aux_cov[pari + sym_index(row, col)];
-          }
-        }
-
-        // Get the cholesky decomposition
-        cholesky(cov_buffer, chol_buffer, bpars);
-        // Get the inverse of the covariance matrix - for the density
-        inverse_chol(chol_buffer, inv_buffer, bpars);
-        // Get the determinant of the covariance matrix
-        det = ldeterminant_chol(chol_buffer, bpars);
-
         #if USEMEAN > 0
         // Get the random values
-        mvrnorm(&s, mean_buffer, chol_buffer, &ppars[pari], bpars);
+        mvrnorm(&s, &aux_mean[pari], &aux_chol[pari], &ppars[pari], bpars);
         // Get the density of the current and proposed parameters
-        current_den  = lmvdnorm_inv_det(&pars[pari],  mean_buffer, inv_buffer, det, bpars);
-        proposed_den = lmvdnorm_inv_det(&ppars[pari], mean_buffer, inv_buffer, det, bpars);
+        current_den  = lmvdnorm_inv_det(&pars[pari],  &aux_mean[pari], &aux_invcov[pari], aux_logdet[pari], bpars);
+        proposed_den = lmvdnorm_inv_det(&ppars[pari], &aux_mean[pari], &aux_invcov[pari], aux_logdet[pari], bpars);
         jump_adjust  = current_den - proposed_den;
         #else
         // Get the random values

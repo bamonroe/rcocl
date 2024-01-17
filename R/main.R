@@ -270,8 +270,7 @@ get_covinfo <- function(init_sd, batches) {
     # The Choleskey decomposition
     cholmat <- t(chol(covmat))
     # The inverse of the covariance matrix
-    #invcovmat <- solve(covmat)
-    invcovmat <- covmat
+    invcovmat <- solve(covmat)
     # The log-determinant of the covariance matrix
     logdet[bi] <- determinant(covmat, logarithm = TRUE)$modulus
 

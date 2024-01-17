@@ -192,8 +192,8 @@ void inverse_chol(
 //' @param dim        the dimension of the covariance matrix
 void mvrnorm(
   uint*  rng,
-  float* mean,
-  float* lower_chol,
+  global float* mean,
+  global float* lower_chol,
   float* output,
   int    dim
 ){
@@ -265,8 +265,8 @@ float lmvdnorm(
 //' @param dim           the dimension of the covariance matrix
 float lmvdnorm_inv_det(
   float* xmat,
-  float* mean,
-  float* inverse_sigma,
+  global float* mean,
+  global float* inverse_sigma,
   float det,
   int dim
 ){
