@@ -120,7 +120,7 @@ void kernel gibbs (
         jump_adjust  = current_den - proposed_den;
         #else
         // Get the random values
-        mvrnorm(&s, &pars[pari], chol_buffer, &ppars[pari], bpars);
+        mvrnorm(&s, &pars[pari], &aux_chol[pari], &ppars[pari], bpars);
         #endif
 
         if (gid == 1) {

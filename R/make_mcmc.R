@@ -28,7 +28,7 @@ get_dinames <- function(dat, spaces = 2, add_scope = TRUE) {
 
   nitems <- dat_nitems(dat)
 
-  gscope <- ifelse(add_scope, "constant", "")
+  gscope <- ifelse(add_scope, "global", "")
 
   gdnames <- get_mcmc_cnames(nitems[["double"]], "float", "gd",  spaces, gscope)
   ginames <- get_mcmc_cnames(nitems[["int"]],    "int",   "gi",  spaces, gscope)
