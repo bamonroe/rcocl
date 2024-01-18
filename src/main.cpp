@@ -85,11 +85,6 @@ void fmcmc_display(
 
   if ((stats.collect_signal > 0) & (citer < 0)) {
     Rcout << "\n** Start Collecting" << std::endl;
-    //Rcout <<   "** 95% Posterior Prediction (assuming normality):" << std::endl;
-    //Rcout <<   "**          92.5%           Est.              97.5%" << std::endl;
-    //Rcout <<   "** " << std::setw(14) << stats.par_pred[0] << " "
-    //  << std::setw(14) << stats.par_pred[1] << " "
-    //  << std::setw(14) << stats.par_pred[2] << "\n" << std::endl;
   }
 
 }
@@ -165,13 +160,6 @@ float cond_igamma(float data_mean, float cond_sd, int n) {
   return out;
 }
 
-int sym_index(int row, int col) {
-  if (row >= col)
-    return (row + 1) * (row + 2) / 2 - 1 - row + col;
-  else
-    return (col + 1) * (col + 2) / 2 - 1 - col + row;
-}
-
 void fmcmc_calc(
   Odata &odat,
   bconf &cfg,
@@ -184,7 +172,6 @@ void fmcmc_calc(
   std::vector<rtype> &a1,
   List config
 ){
-
 
   // For variance I'm using the formula
   // E(X^2) - E(X)^2
@@ -337,33 +324,6 @@ void fmcmc_calc(
       ((iter >= cfg.BURNSD && stats.collect_signal == 0) || (cfg.ADAPT_ALL == 1)) &&
       (! cfg.ADAPT_NONE)
     ) {
-    /*
-    // Is the posterior more than SS standard deviations away from the mean? Wipe the chain.
-    float SS = 10.0;
-    for (int d = 0; d < ocl.ndev ; d++) {
-      par_i  = odat.par.getv(d);
-      post_i = odat.post.getv(d);
-      for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-        post0  = *post_i;
-        if (abs(post0 - post1) > (SS * post2) || std::isnan(post0)) {
-          Rcout << "\npost0 " << post0 << " post1 " << post1 << " post2 " << post2 << std::endl;
-          Rcout << "Work item " << wi << " of dev " << d << " is being wiped" << std::endl;
-          *post_i = -FLT_MAX;
-          for (int p = 0; p < cfg.NPARS; p++) {
-            *par_i = m1.at(p);
-            par_i++;
-          }
-        } else {
-          par_i += cfg.NPARS;
-        }
-        post_i++;
-      }
-    }
-    // Write the par buffer
-    ocl.write_buffer<Ovec<rtype>&>(odat.post);
-    ocl.write_buffer<Ovec<rtype>&>(odat.par);
-    ocl.finish();
-    */
 
     // Here's the mean
     rtype *aux_mean;
@@ -383,7 +343,6 @@ void fmcmc_calc(
     // operations here will be dominated by the above calculation of covariance
     rtype* aux_invcov, *aux_chol, *aux_logdet;
     arma::mat invcov, cholmat;
-
 
     for (int d = 0; d < ocl.ndev ; d++) {
 
