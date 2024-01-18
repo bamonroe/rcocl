@@ -7,13 +7,13 @@ set_default <- function(cfg, name, value) {
 }
 
 get_nchains <- function(config) {
-  chains <- sum(unlist(lapply(config$dlist, "[[", "work_items")))
+  chains <- sum(unlist(lapply(config$device_list, "[[", "work_items")))
 }
 
 check_config_terms <- function(config) {
 
   # Some terms are required in the config
-  required_cfg <- c("draws", "fn", "dlist", "algo")
+  required_cfg <- c("draws", "fn", "device_list", "algo")
   check <- ! required_cfg %in% names(config)
 
   if (any(check)) {
@@ -64,7 +64,7 @@ check_init <- function(init, config) {
   if (chain_super_remainder != 0) {
     stop(paste(
       "The number of `work_items` needs to be a multiple of the number of `super_chains`.",
-      "In `config$dlist` you have ", chains, " chains, but in `config$super_chains` you have",
+      "In `config$device_list` you have ", chains, " chains, but in `config$super_chains` you have",
       config$super_chains, ", thus a remainder of ", chain_super_remainder, "."
     ))
   }

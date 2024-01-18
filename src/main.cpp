@@ -604,7 +604,7 @@ List full_mcmc
   IntegerVector sampling_type = config["sampler"];
 
   // The device number
-  List dlist = config["dlist"];
+  List device_list = config["device_list"];
   // Some pieces need to be carried around, and List types don't always
   // play well with others, so let's save them in a struct
   bconf cfg = {
@@ -618,7 +618,7 @@ List full_mcmc
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
-  OclHandler ocl(dlist, kernel_code);
+  OclHandler ocl(device_list, kernel_code);
   // Initialize the buffers on the devices
   Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, covinfo, batches, sampling_type);
 
