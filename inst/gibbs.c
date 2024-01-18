@@ -9,8 +9,6 @@
 #define BATCH_TRIANGLE (BATCHMAX * (BATCHMAX + 1) / 2)
 #endif
 
-
-
 void plot_lt(float* mat, int dim) {
   for (int row = 0; row < dim; row++) {
     for (int col = 0; col <= row; col++) {
@@ -26,7 +24,6 @@ void plot_vec(float* mat, int dim) {
   }
   printf("\n");
 }
-
 
 void kernel gibbs (
   // first two args are mandatory
@@ -212,4 +209,65 @@ void kernel gibbs (
 
   // Record the prior and likelihood separately
   post_out[gid] = out_post;
+}
+
+void kernel calc_mean (
+  // first two args are mandatory
+  global   float* par,
+  global   float* aux_mean,
+  global   float* aux_cov,
+  constant uint*  npar,
+  constant uint*  nchains
+)
+{
+  // The id for this worker
+  int pari  = get_global_id(0);
+  float mean = 0;
+  for (int chain = 0; chain < nchains[0]; chain++) {
+    mean += par[pari + (chain * npar[0])] / (float)nchains[0];
+  }
+  aux_mean[pari] = mean;
+}
+
+void get_row_col(int index, int *row, int *col) {
+  index = index + 1;
+  *row = ceil(sqrt(2 * index + .25) - .5) - 1;
+  *col = index - (*row) * (*row + 1) / 2 - 1;
+}
+
+void kernel calc_cov (
+  // first two args are mandatory
+  global   float* par,
+  constant float* aux_mean,
+  global   float* aux_cov,
+  constant uint*  batches,
+  constant uint*  npar,
+  constant uint*  nchains,
+)
+{
+  // The id for this worker
+  int gid = get_global_id(0);
+  // Since we have batches, we need to find the index of this worker in the full
+  // aux_cov vector, which includes all batches
+  int i = 0;
+  int bid = 0;
+  while (gid > bid) {
+    // The right hand side is the size of the lower triangle for batch i
+    bid += batches[i] * (batches[i] + 1) / 2;
+    i++;
+  }
+  // This is the index in the correct triangle for this worker
+  int index = gid - (bid - batches[i - 1] * (batches[i - 1] + 1) / 2);
+
+  // Get the row and column in the covariance matrix implied by this worker ID
+  int row, col;
+  get_row_col(index, &row, &col);
+
+  float cov = 0;
+
+  for (int chain = 0; chain < nchains[0]; chain++) {
+    cov += (par[row + (chain * npar[0])] * par[col + (chain * npar[0])]) / (float)nchains[0];
+  }
+
+  aux_cov[gid] = cov - aux_mean[row] * aux_mean[col];
 }

@@ -2,7 +2,7 @@
 #include "main.hpp"
 #endif
 
-OclHandler::OclHandler(List &dev, String &code)
+OclHandler::OclHandler(List &device_list, String &code)
 {
   // The current platform
   List plist;
@@ -12,11 +12,11 @@ OclHandler::OclHandler(List &dev, String &code)
   ocl_pairs pair;
 
 
-  pairs = std::vector<ocl_pairs>(dev.length());
+  pairs = std::vector<ocl_pairs>(device_list.length());
 
-  for (int i = 0; i < (int)dev.length(); i++)
+  for (int i = 0; i < (int)device_list.length(); i++)
   {
-    plist = dev[i];
+    plist = device_list[i];
     // Get the platform number
     pair.pnum = plist["plat_num"];
     // Get the vector of devices
