@@ -1,6 +1,7 @@
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
 #include <CL/opencl.hpp>
+#include <algorithm>
 #include <unistd.h>
 
 // Only define if needed
@@ -190,11 +191,10 @@ void fmcmc_calc(
   rtype post1 = 0;
   rtype post2 = 0;
 
-  rtype *par_i, *rej_i, *post_i;
+  rtype *rej_i, *post_i;
 
   // Work item counter
   for (int d = 0; d < ocl.ndev ; d++) {
-    par_i  = odat.par.getv(d);
     rej_i  = odat.accepts.getv(d);
     post_i = odat.post.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
@@ -207,14 +207,10 @@ void fmcmc_calc(
       post_i++;
 
       for (int p = 0; p < cfg.NPARS; p++) {
-        // Between chain mean and variance parameters
-        // over all chains, this is the mean of par^2, which can be used to calculate variance
-        m2.at(p) += (*par_i * *par_i) / cfg.CHAINS;
         // acceptance rate over all chains
         a1.at(p) += *rej_i / cfg.CHAINS;
 
         // Increment the iterators
-        par_i++;
         rej_i++;
       }
     }
@@ -222,16 +218,16 @@ void fmcmc_calc(
 
   // Each device contains that device's portion of the mean.
   // We need to sum these portions to get the real mean
+  rtype *mean_i;
   std::fill(m1.begin(), m1.end(), 0);
   for (int d = 0; d < ocl.ndev ; d++) {
-    par_i  = odat.aux_mean.getv(d);
+    mean_i  = odat.aux_mean.getv(d);
     for (int p = 0; p < cfg.NPARS; p++) {
-      m1.at(p) += *par_i;
+      m1.at(p) += *mean_i;
       // Increment the iterators
-      par_i++;
+      mean_i++;
     }
   }
-
 
   // The vector of batches
   NumericVector batches = config["batches"];
@@ -249,42 +245,32 @@ void fmcmc_calc(
   }
 
   // counter for the par number
-  int p = 0, q = 0;
+  int p = 0, q = 0, qbase = 0;
   // Point to the right spots in the par vector
-  rtype *par_row, *par_col;
-  rtype prm, pcm;
+  rtype *invcov;
   // A pointer for the matrix that we're going to write to
   arma::mat* cmat;
 
   for (int device = 0; device < ocl.ndev ; device++) {
-    par_row   = odat.par.getv(device);
-    for (int chain = 0; chain < ocl.work_items[device] ; chain++) {
-      // Loop through all batches, covariance is only calcualted per-batch
-      p = 0;
-      for (int bi = 0; bi < (int)batches.length(); bi++) {
-        bnum = batches.at(bi);
-        cmat = &batch_cov.at(bi);
-        for (int row = 0; row < bnum; row++) {
-          // The deviation between the row par and the mean of the row par
-          prm = *par_row - m1.at(p);
-          // Squarred diagonal
-          cmat->at(row, row) += (prm * prm) / cfg.CHAINS;
-          for (int col = 0; col < row; col++) {
-            // We don't increment these two, they're determined by the row/col and vars
-            par_col = par_row - row + col;
-            q = p - row + col;
-            // The deviation between the col par and the mean of the col par
-            pcm = *par_col - m1.at(q);
-            // The row and col deviations multiplied
-            pcm = pcm * prm;
-            // It's a symmetric matrix, so we don't need to loop over the whole thing
-            cmat->at(row, col) += pcm / cfg.CHAINS;
-            cmat->at(col, row) += pcm / cfg.CHAINS;
+    invcov = odat.aux_invcov.getv(device);
+    // Loop through all batches, covariance is only calcualted per-batch
+    p = 0;
+    for (int bi = 0; bi < (int)batches.length(); bi++) {
+      bnum = batches.at(bi);
+      cmat = &batch_cov.at(bi);
+      qbase = p;
+      for (int row = 0; row < bnum; row++) {
+        for (int col = 0; col <= row; col++) {
+          q = qbase + col;
+          // It's a symmetric matrix, so we don't need to loop over the whole thing
+          cmat->at(row, col) += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
+          if (row != col) {
+            cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
           }
           // Increment the row varaible
-          par_row++;
-          p++;
+          invcov++;
         }
+        p++;
       }
     }
   }
@@ -301,27 +287,27 @@ void fmcmc_calc(
   post2 = sqrt(post2 - (post1 * post1));
   stats.add(post2);
 
-  for (int p = 0; p < cfg.NPARS; p++) {
-    // Between_chain variance
-    m2.at(p) -= (m1.at(p) * m1.at(p));
-    m2.at(p) = sqrt(m2.at(p));
-    bvar = m2.at(p);
+  p = 0;
+  for (int bi = 0; bi < (int)batches.length(); bi++) {
+    bnum = batches.at(bi);
+    cmat = &batch_cov.at(bi);
+    for (int row = 0; row < bnum; row++) {
+      // Save the mean of this parameter
+      stats.add(m1.at(p));
+      // Save the standard dev of this parameter
+      stats.add(sqrt(cmat->at(row, row)));
+      // Save the acceptance rate of this parameter
+      stats.add(a1.at(p));
 
-    // Save the mean of this parameter
-    stats.add(m1.at(p));
-    // Save the standard dev of this parameter
-    stats.add(m2.at(p));
-    // Save the acceptance rate of this parameter
-    stats.add(a1.at(p));
-
-    if (!std::isfinite(bvar)) {
-      Rcout << "Non-finite between variance:" << std::endl;
-      Rcout << " p: " << p  << std::endl;
-      Rcout << "bvar: " << m2.at(p) - (m1.at(p) * m1.at(p)) << std::endl;
-      Rcout << "m1 " << m1.at(p) << std::endl;
-      Rcout << "m2 " << m2.at(p) << std::endl;
-      showme(odat, ocl, cfg, p);
-      std::exit(1);
+      if (!std::isfinite(cmat->at(row, row))) {
+        Rcout << "Non-finite between variance:" << std::endl;
+        Rcout << "  p:    " << p  << std::endl;
+        Rcout << "  mean: " << m1.at(p) << std::endl;
+        Rcout << "  std:  " << cmat->at(row, row) << std::endl;
+        showme(odat, ocl, cfg, p);
+        std::exit(1);
+      }
+      p++;
     }
   }
 
@@ -618,6 +604,12 @@ List full_mcmc
   IntegerVector batches       = config["batches"];
   IntegerVector sampling_type = config["sampler"];
 
+  // The size of the invcov vector across all batches
+  int total_batches = 0;
+  for (int i = 0; i < batches.size(); i++) {
+    total_batches += batches.at(i) * (batches.at(i) + 1) / 2;
+  }
+
   // The device number
   List device_list = config["device_list"];
   // Some pieces need to be carried around, and List types don't always
@@ -628,8 +620,8 @@ List full_mcmc
     config["burn_sd"],
     config["adapt_all"],
     config["adapt_none"],
+    total_batches,
   };
-
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
@@ -679,10 +671,12 @@ List full_mcmc
     // Run the kernel on all devices
     ocl.run_kernel(algo);
     ocl.run_mean(cfg);
+    ocl.run_cov(cfg);
     // Read result from GPU to here
     ocl.read_buffer<Ovec<rtype>&>(odat.post);
     ocl.read_buffer<Ovec<rtype>&>(odat.par);
     ocl.read_buffer<Ovec<rtype>&>(odat.aux_mean);
+    ocl.read_buffer<Ovec<rtype>&>(odat.aux_invcov);
     ocl.read_buffer<Ovec<rtype>&>(odat.accepts);
     // Kernel needs to have finished
     ocl.finish();

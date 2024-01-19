@@ -24,6 +24,7 @@ struct bconf
   int BURNSD;
   int ADAPT_ALL;
   int ADAPT_NONE;
+  int TOTAL_BATCHES;
 };
 
 struct ravg
@@ -87,6 +88,7 @@ public:
   void finish();
   void run_kernel(std::string kernel_name);
   void run_mean(bconf &cfg);
+  void run_cov(bconf &cfg);
   int bnum();
   int bi();
 
@@ -158,6 +160,7 @@ public:
       );
     }
   }
+
 
   template <typename T>
   void write_buffer(T in, int bnum = -1)

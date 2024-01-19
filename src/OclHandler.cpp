@@ -219,6 +219,46 @@ void OclHandler::run_mean(bconf &cfg)
   }
 }
 
+void OclHandler::run_cov(bconf &cfg)
+{
+
+  std::string kernel_name = "calc_cov";
+
+  std::vector<std::string> named_args {
+    "par",
+    "aux_invcov",
+    "batches",
+    "parinfo",
+  };
+
+  int arg_index = 0;
+  int buf_index = 0;
+
+  // Loop through all the devices
+  for (int device = 0; device < this->ndev; device++)
+  {
+    // Run the kernel
+    this->kernels[device] = cl::Kernel(this->programs[device], kernel_name.c_str());
+
+    arg_index = 0;
+    // Add the named arguments
+    for (std::string name : named_args) {
+      buf_index = this->named_buffers[name];
+      this->kernels[device].setArg(arg_index, buffers[device][buf_index]);
+      arg_index++;
+    }
+
+    // Set the number of chains specific to this device so that the loop doesn't overrun
+    this->kernels[device].setArg(arg_index, this->work_items[device]);
+    arg_index++;
+
+    this->queues[device].enqueueNDRangeKernel(this->kernels[device],
+                                         cl::NullRange,
+                                         cl::NDRange(cfg.TOTAL_BATCHES),
+                                         cl::NullRange);
+  }
+}
+
 int OclHandler::bnum()
 {
   return(this->buffers[0].size());

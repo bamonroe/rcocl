@@ -211,7 +211,7 @@ void kernel gibbs (
   post_out[gid] = out_post;
 }
 
-#define ADDBATCHSIZE 1000
+#define ADDBATCHSIZE 1024
 
 void kernel calc_mean (
   // first two args are mandatory
@@ -264,11 +264,10 @@ void get_row_col(int index, int *row, int *col) {
 void kernel calc_cov (
   // first two args are mandatory
   global   float* par,
-  constant float* aux_mean,
-  global   float* aux_cov,
+  global   float* aux_invcov,
   constant uint*  batches,
-  constant uint*  npar,
-  constant uint*  nchains
+  constant uint*  parinfo,
+  uint dev_chains
 )
 {
   // The id for this worker
@@ -285,15 +284,42 @@ void kernel calc_cov (
   // This is the index in the correct triangle for this worker
   int index = gid - (bid - batches[i - 1] * (batches[i - 1] + 1) / 2);
 
+  // how many pars are there and how many TOTAL chains (dev_chains is the number of chains on this device)
+  int parnum = parinfo[0];
+  int chains = parinfo[1];
+
   // Get the row and column in the covariance matrix implied by this worker ID
   int row, col;
   get_row_col(index, &row, &col);
 
   float cov = 0;
 
-  for (int chain = 0; chain < nchains[0]; chain++) {
-    cov += (par[row + (chain * npar[0])] * par[col + (chain * npar[0])]) / (float)nchains[0];
+  float tmp = 0;
+  int chains_done = 0;
+  int runsize = 0;
+  int index0, index1;
+
+  while (chains_done < dev_chains) {
+
+    // If there are more than ADDBATCHSIZE chains left, run ADDBATCHSIZE chains, else do the balance
+    runsize = (dev_chains - chains_done) >= ADDBATCHSIZE ? ADDBATCHSIZE : (dev_chains - chains_done);
+
+    tmp = 0;
+    for (int i = 0; i < runsize; i++) {
+
+      index0 = row + (chains_done + i) * parnum;
+      index1 = col + (chains_done + i) * parnum;
+
+      tmp += (par[index0] * par[index1]);
+    }
+
+    tmp = tmp / (float)chains;
+
+    cov += tmp;
+    chains_done += ADDBATCHSIZE;
   }
 
-  aux_cov[gid] = cov - aux_mean[row] * aux_mean[col];
+  //printf("row %d, col %d, cov: %f\n", row, col, cov);
+
+  aux_invcov[gid] = cov;
 }
