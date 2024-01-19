@@ -2,6 +2,7 @@
 #include <RcppArmadillo.h>
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
+#include <map>
 using namespace Rcpp;
 
 #define maindef
@@ -71,6 +72,10 @@ private:
 public:
   std::vector<std::vector<cl::Buffer>> buffers;
   std::vector<std::vector<uint>>       buffers_nelem;
+
+  std::unordered_map<std::string, int> named_buffers;
+  std::vector<int>                     unnamed_buffers;
+
   std::vector<cl::Context>             contexts;
   std::vector<cl::CommandQueue>        queues;
   std::vector<cl::Program>             programs;
@@ -85,7 +90,7 @@ public:
   int bi();
 
   template <typename T>
-  void make_buffer(int cl_mem, int nelem, bool per_chain)
+  void make_buffer(int cl_mem, int nelem, bool per_chain, std::string name = "")
   {
     // Some are ints, some are doubles
     int size = sizeof(T);
@@ -112,6 +117,13 @@ public:
       this->buffers_nelem[d].push_back(
         twi
       );
+    }
+
+    // Track unnamed and named buffer indicies
+    if (name == "") {
+      unnamed_buffers.push_back(this->buffers[0].size() - 1);
+    } else {
+      named_buffers[name] = this->buffers[0].size() - 1;
     }
 
     // Saving the buffer parameters for reading/writing

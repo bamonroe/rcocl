@@ -2,6 +2,8 @@
 #include "main.hpp"
 #endif
 
+#include <unistd.h>
+
 OclHandler::OclHandler(List &device_list, String &code)
 {
   // The current platform
@@ -132,18 +134,47 @@ void OclHandler::finish()
 
 void OclHandler::run_kernel(std::string kernel_name)
 {
+
+  std::vector<std::string> named_args {
+    "post",
+    "par",
+    "rng",
+    "aux_mean",
+    "aux_invcov",
+    "aux_chol",
+    "aux_logdet",
+    "accept",
+    "batches",
+    "sampling_type"
+  };
+
+  int arg_index = 0;
+  int buf_index = 0;
+
   // Loop through all the devices
-  for (int i = 0; i < this->ndev; i++)
+  for (int device = 0; device < this->ndev; device++)
   {
     // Run the kernel
-    this->kernels[i] = cl::Kernel(this->programs[i], kernel_name.c_str());
-    for (int j = 0; j < (int)buffers[i].size() ; j++)
-    {
-      this->kernels[i].setArg(j, buffers[i][j]);
+    this->kernels[device] = cl::Kernel(this->programs[device], kernel_name.c_str());
+
+    arg_index = 0;
+    // Add the named arguments
+    for (std::string name : named_args) {
+      buf_index = this->named_buffers[name];
+      this->kernels[device].setArg(arg_index, buffers[device][buf_index]);
+      arg_index++;
     }
-    this->queues[i].enqueueNDRangeKernel(this->kernels[i],
+
+    // Add the unnamed arguments - only for the main kernel
+    for (int j = 0; j < (int)this->unnamed_buffers.size(); j++) {
+      buf_index = unnamed_buffers[j];
+      this->kernels[device].setArg(arg_index, buffers[device][buf_index]);
+      arg_index++;
+    }
+
+    this->queues[device].enqueueNDRangeKernel(this->kernels[device],
                                          cl::NullRange,
-                                         cl::NDRange(this->work_items[i]),
+                                         cl::NDRange(this->work_items[device]),
                                          cl::NullRange);
   }
 }

@@ -242,7 +242,7 @@ void kernel calc_cov (
   global   float* aux_cov,
   constant uint*  batches,
   constant uint*  npar,
-  constant uint*  nchains,
+  constant uint*  nchains
 )
 {
   // The id for this worker

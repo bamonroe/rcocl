@@ -393,27 +393,27 @@ Odata ocl_setup(
   NumericVector init_logdet = covinfo["logdet"];
 
   // Add the posterior column
-  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true);
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true, "post");
   // Add column for parameters
-  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true);
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "par");
   // Add column to hold the state for RNG
-  ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true);
+  ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true, "rng");
   // Add column for the mean of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false, "aux_mean");
 
   // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_invcov.length(), false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_invcov.length(), false, "aux_invcov");
   // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_chol.length(), false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_chol.length(), false, "aux_chol");
   // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false);
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false, "aux_logdet");
 
   // Add column to hold the average rejection states
-  ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true);
+  ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true, "accept");
   // Add column to hold the batch infamtion
-  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false);
+  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
   // Add column to hold the sampling type infamtion
-  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false);
+  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false, "sampling_type");
 
   // Write in the data
   List ddat, idat;
