@@ -217,20 +217,21 @@ void kernel calc_mean (
   // first two args are mandatory
   global   float* par,
   global   float* aux_mean,
-  global   float* aux_cov,
+  global   float* accept,
   constant uint*  parinfo,
   uint dev_chains
 )
 {
   // The id for this worker
   int pari  = get_global_id(0);
-  float mean = 0;
+  float par_mean = 0;
+  float accept_mean = 0;
 
   // Batch add the pars together to try and decrease the loss of precision
   int parnum = parinfo[0];
   int chains = parinfo[1];
 
-  float tmp = 0;
+  float tmp0 = 0, tmp1 = 0;
   int chains_done = 0;
   int runsize = 0;
   int index;
@@ -240,19 +241,22 @@ void kernel calc_mean (
     // If there are more than ADDBATCHSIZE chains left, run ADDBATCHSIZE chains, else do the balance
     runsize = (dev_chains - chains_done) >= ADDBATCHSIZE ? ADDBATCHSIZE : (dev_chains - chains_done);
 
-    tmp = 0;
+    tmp0 = 0;
+    tmp1 = 0;
     for (int i = 0; i < runsize; i++) {
       index = pari + (chains_done + i) * parnum;
-      tmp  += par[index] / (float)chains;
+      tmp0  += par[index] / (float)chains;
+      tmp1  += accept[index] / (float)chains;
     }
 
-    mean += tmp;
+    par_mean += tmp0;
+    accept_mean += tmp1;
     chains_done += ADDBATCHSIZE;
   }
 
   //printf("pari %d, parnum: %d, chains: %d, mean: %f, index %d\n", pari, parnum, chains, mean, index);
-
-  aux_mean[pari] = mean;
+  aux_mean[pari] = par_mean;
+  accept[pari] = accept_mean;
 }
 
 void get_row_col(int index, int *row, int *col) {

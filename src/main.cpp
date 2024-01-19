@@ -191,41 +191,32 @@ void fmcmc_calc(
   rtype post1 = 0;
   rtype post2 = 0;
 
-  rtype *rej_i, *post_i;
-
+  rtype *post_i;
   // Work item counter
   for (int d = 0; d < ocl.ndev ; d++) {
-    rej_i  = odat.accepts.getv(d);
     post_i = odat.post.getv(d);
     for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
-
       post0  = *post_i;
       post1 += post0 / cfg.CHAINS;
       // This is equivalent to post0 * post0 / cfg.CHAINS but more numerically stable
       post2 += exp(2 * log(post0) - log(cfg.CHAINS));
-
       post_i++;
-
-      for (int p = 0; p < cfg.NPARS; p++) {
-        // acceptance rate over all chains
-        a1.at(p) += *rej_i / cfg.CHAINS;
-
-        // Increment the iterators
-        rej_i++;
-      }
     }
   }
 
   // Each device contains that device's portion of the mean.
   // We need to sum these portions to get the real mean
-  rtype *mean_i;
+  rtype *mean_i, *accept_i;
   std::fill(m1.begin(), m1.end(), 0);
   for (int d = 0; d < ocl.ndev ; d++) {
-    mean_i  = odat.aux_mean.getv(d);
+    mean_i   = odat.aux_mean.getv(d);
+    accept_i = odat.accepts.getv(d);
     for (int p = 0; p < cfg.NPARS; p++) {
       m1.at(p) += *mean_i;
+      a1.at(p) += *accept_i;
       // Increment the iterators
       mean_i++;
+      accept_i++;
     }
   }
 
@@ -234,12 +225,12 @@ void fmcmc_calc(
   // How many parameters are in this batch
   int bnum = 0;
   // Vector of per-batch covariance matricies
-  std::vector<arma::mat> batch_cov;
+  std::vector<arma::fmat> batch_cov;
   // Initialize them so we don't have to make a new matrix in the below loop
   for (int bi = 0; bi < (int)batches.length(); bi++) {
     bnum = batches.at(bi);
     // Fill with zeros
-    arma::mat val(bnum, bnum);
+    arma::fmat val(bnum, bnum);
     val.zeros();
     batch_cov.push_back(val);
   }
@@ -249,7 +240,7 @@ void fmcmc_calc(
   // Point to the right spots in the par vector
   rtype *invcov;
   // A pointer for the matrix that we're going to write to
-  arma::mat* cmat;
+  arma::fmat* cmat;
 
   for (int device = 0; device < ocl.ndev ; device++) {
     invcov = odat.aux_invcov.getv(device);
@@ -274,10 +265,6 @@ void fmcmc_calc(
       }
     }
   }
-
-  // Update jump after the burn_sd
-  rtype sd_mult = config["sd_mult"];
-  rtype bvar;
 
   // Save the iteration
   stats.add(iter);
@@ -337,7 +324,7 @@ void fmcmc_calc(
     // less than or equal to the number of parameters so this the number of
     // operations here will be dominated by the above calculation of covariance
     rtype* aux_invcov, *aux_chol, *aux_logdet;
-    arma::mat invcov, cholmat;
+    arma::fmat invcov, cholmat;
 
     for (int d = 0; d < ocl.ndev ; d++) {
 
@@ -404,7 +391,7 @@ Odata ocl_setup(
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false, "aux_logdet");
 
   // Buffer to hold the average rejection states
-  ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true, "accept");
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "accepts");
   // Buffer to hold the batch infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
   // Buffer to hold the sampling type infamtion

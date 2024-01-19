@@ -143,7 +143,7 @@ void OclHandler::run_kernel(std::string kernel_name)
     "aux_invcov",
     "aux_chol",
     "aux_logdet",
-    "accept",
+    "accepts",
     "batches",
     "sampling_type"
   };
@@ -187,7 +187,7 @@ void OclHandler::run_mean(bconf &cfg)
   std::vector<std::string> named_args {
     "par",
     "aux_mean",
-    "aux_invcov",
+    "accepts",
     "parinfo",
   };
 
