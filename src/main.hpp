@@ -86,6 +86,7 @@ public:
   OclHandler(List &dev, String &code);
   void finish();
   void run_kernel(std::string kernel_name);
+  void run_mean(bconf &cfg);
   int bnum();
   int bi();
 

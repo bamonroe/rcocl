@@ -182,10 +182,8 @@ void fmcmc_calc(
   // a really small correction
 
   // Set m1, m2, and accept to 0
-  std::fill(m1.begin(), m1.end(), 0);
   std::fill(m2.begin(), m2.end(), 0);
   std::fill(a1.begin(), a1.end(), 0);
-
 
   // Average posterior
   rtype post0 = 0;
@@ -210,8 +208,6 @@ void fmcmc_calc(
 
       for (int p = 0; p < cfg.NPARS; p++) {
         // Between chain mean and variance parameters
-        // over all chains, this is the mean
-        m1.at(p) += *par_i / cfg.CHAINS;
         // over all chains, this is the mean of par^2, which can be used to calculate variance
         m2.at(p) += (*par_i * *par_i) / cfg.CHAINS;
         // acceptance rate over all chains
@@ -223,6 +219,19 @@ void fmcmc_calc(
       }
     }
   }
+
+  // Each device contains that device's portion of the mean.
+  // We need to sum these portions to get the real mean
+  std::fill(m1.begin(), m1.end(), 0);
+  for (int d = 0; d < ocl.ndev ; d++) {
+    par_i  = odat.aux_mean.getv(d);
+    for (int p = 0; p < cfg.NPARS; p++) {
+      m1.at(p) += *par_i;
+      // Increment the iterators
+      par_i++;
+    }
+  }
+
 
   // The vector of batches
   NumericVector batches = config["batches"];
@@ -392,28 +401,34 @@ Odata ocl_setup(
   NumericVector init_chol   = covinfo["cholesky"];
   NumericVector init_logdet = covinfo["logdet"];
 
-  // Add the posterior column
+  // Buffer for the posterior 
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true, "post");
-  // Add column for parameters
+  // Buffer for parameters
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "par");
-  // Add column to hold the state for RNG
+  // Buffer to hold the state for RNG
   ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true, "rng");
-  // Add column for the mean of the proposal distributions
+  // Buffer for the mean of the proposal distributions
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false, "aux_mean");
 
-  // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_invcov.length(), false, "aux_invcov");
-  // Add column for the standard deviation of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_chol.length(), false, "aux_chol");
-  // Add column for the standard deviation of the proposal distributions
+  // Buffer for the inverse covariance of the proposal distributions
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, init_invcov.length(), false, "aux_invcov");
+  // Buffer for the cholesky decomposition of the covariance
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, init_chol.length(), false, "aux_chol");
+  // Buffer for the log determinant of the covariance matrix
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false, "aux_logdet");
 
-  // Add column to hold the average rejection states
+  // Buffer to hold the average rejection states
   ocl.make_buffer<rtype>(CL_MEM_WRITE_ONLY, cfg.NPARS, true, "accept");
-  // Add column to hold the batch infamtion
+  // Buffer to hold the batch infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
-  // Add column to hold the sampling type infamtion
+  // Buffer to hold the sampling type infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false, "sampling_type");
+
+  // Buffer to hold the info for the calculation of mean and covariance
+  ocl.make_buffer<int>(CL_MEM_READ_ONLY, 2, false, "parinfo");
+  std::vector<int> parinfo {cfg.NPARS, cfg.CHAINS};
+  ocl.write_buffer<int*>(parinfo.data(), ocl.bi());
+  ocl.finish();
 
   // Write in the data
   List ddat, idat;
@@ -663,9 +678,11 @@ List full_mcmc
 
     // Run the kernel on all devices
     ocl.run_kernel(algo);
+    ocl.run_mean(cfg);
     // Read result from GPU to here
     ocl.read_buffer<Ovec<rtype>&>(odat.post);
     ocl.read_buffer<Ovec<rtype>&>(odat.par);
+    ocl.read_buffer<Ovec<rtype>&>(odat.aux_mean);
     ocl.read_buffer<Ovec<rtype>&>(odat.accepts);
     // Kernel needs to have finished
     ocl.finish();

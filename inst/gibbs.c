@@ -211,21 +211,47 @@ void kernel gibbs (
   post_out[gid] = out_post;
 }
 
+#define ADDBATCHSIZE 1000
+
 void kernel calc_mean (
   // first two args are mandatory
   global   float* par,
   global   float* aux_mean,
   global   float* aux_cov,
-  constant uint*  npar,
-  constant uint*  nchains
+  constant uint*  parinfo,
+  uint dev_chains
 )
 {
   // The id for this worker
   int pari  = get_global_id(0);
   float mean = 0;
-  for (int chain = 0; chain < nchains[0]; chain++) {
-    mean += par[pari + (chain * npar[0])] / (float)nchains[0];
+
+  // Batch add the pars together to try and decrease the loss of precision
+  int parnum = parinfo[0];
+  int chains = parinfo[1];
+
+  float tmp = 0;
+  int chains_done = 0;
+  int runsize = 0;
+  int index;
+
+  while (chains_done < dev_chains) {
+
+    // If there are more than ADDBATCHSIZE chains left, run ADDBATCHSIZE chains, else do the balance
+    runsize = (dev_chains - chains_done) >= ADDBATCHSIZE ? ADDBATCHSIZE : (dev_chains - chains_done);
+
+    tmp = 0;
+    for (int i = 0; i < runsize; i++) {
+      index = pari + (chains_done + i) * parnum;
+      tmp  += par[index] / (float)chains;
+    }
+
+    mean += tmp;
+    chains_done += ADDBATCHSIZE;
   }
+
+  //printf("pari %d, parnum: %d, chains: %d, mean: %f, index %d\n", pari, parnum, chains, mean, index);
+
   aux_mean[pari] = mean;
 }
 
