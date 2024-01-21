@@ -27,7 +27,7 @@ struct Odata {
   Ovec<rtype> aux_chol;
   // The arrays for the covariance pars
   Ovec<rtype> aux_logdet;
-  // The arrays for the rejection statistics
+  // The arrays for the acceptance statistics
   Ovec<rtype> accepts;
   // The arrays for the batch info
   Ovec<cl_uint> batches;
@@ -204,8 +204,8 @@ void fmcmc_calc(
     }
   }
 
-  // Each device contains that device's portion of the mean.
-  // We need to sum these portions to get the real mean
+  // Each device contains that device's portion of the mean and acceptance ratio
+  // We need to sum these portions to get the real mean and acceptance ratio
   rtype *mean_i, *accept_i;
   std::fill(m1.begin(), m1.end(), 0);
   for (int d = 0; d < ocl.ndev ; d++) {
@@ -390,7 +390,7 @@ Odata ocl_setup(
   // Buffer for the log determinant of the covariance matrix
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false, "aux_logdet");
 
-  // Buffer to hold the average rejection states
+  // Buffer to hold the average acceptance states
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "accepts");
   // Buffer to hold the batch infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
@@ -398,9 +398,9 @@ Odata ocl_setup(
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false, "sampling_type");
 
   // Buffer to hold the info for the calculation of mean and covariance
-  ocl.make_buffer<int>(CL_MEM_READ_ONLY, 2, false, "parinfo");
-  std::vector<int> parinfo {cfg.NPARS, cfg.CHAINS};
-  ocl.write_buffer<int*>(parinfo.data(), ocl.bi());
+  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, 2, false, "parinfo");
+  std::vector<cl_uint> parinfo {(cl_uint)cfg.NPARS, (cl_uint)cfg.CHAINS};
+  ocl.write_buffer<cl_uint*>(parinfo.data(), ocl.bi());
   ocl.finish();
 
   // Write in the data
@@ -449,7 +449,7 @@ Odata ocl_setup(
     // The arrays for the covaraince parameters
     Ovec<rtype>(&ocl, 6),
 
-    // The arrays for the rejection statistics
+    // The arrays for the acceptance statistics
     Ovec<rtype>(&ocl, 7),
     // The arrays for the batch info
     Ovec<cl_uint>(&ocl, 8),
@@ -458,7 +458,7 @@ Odata ocl_setup(
   };
 
   // Initialize the parameter vector
-  rtype   *post_init, *par_init, *mean_init, *invcov_init, *chol_init, *logdet_init, *rej_init;
+  rtype   *post_init, *par_init, *mean_init, *invcov_init, *chol_init, *logdet_init, *accept_init;
   cl_uint *rng_init, *batch_init, *stype_init;
 
   int counter = 0;
@@ -474,7 +474,7 @@ Odata ocl_setup(
     chol_init   = odat.aux_chol.getv(d);
     logdet_init = odat.aux_logdet.getv(d);
 
-    rej_init   = odat.accepts.getv(d);
+    accept_init   = odat.accepts.getv(d);
     batch_init = odat.batches.getv(d);
     stype_init = odat.stype.getv(d);
 
@@ -511,14 +511,14 @@ Odata ocl_setup(
     }
 
     // Loop through the work-items per device
-    for (int i = 0; i < ocl.work_items[d]; i++){
+    for (int chain = 0; chain < ocl.work_items[d]; chain++){
       // Initialize the parameters
-      for (int j = 0; j < cfg.NPARS; j++)
+      for (int pari = 0; pari < cfg.NPARS; pari++)
       {
-        *par_init  = init[j + cfg.NPARS * counter];
-        *rej_init  = 0.0;
+        *par_init  = init[pari + cfg.NPARS * counter];
+        *accept_init  = 0.0;
         par_init++;
-        rej_init++;
+        accept_init++;
       }
       // Set prior and posterior to lowest possible values
       *post_init  = 100 - FLT_MAX;
@@ -536,7 +536,7 @@ Odata ocl_setup(
   ocl.write_buffer<Ovec<rtype>&>(odat.par);
   ocl.write_buffer<Ovec<cl_uint>&>(odat.rng);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
-  
+
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_invcov);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_chol);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_logdet);

@@ -219,7 +219,7 @@ public:
     // Initialize 'val'
     for (int d = 0; d < ocl->ndev; d++)
     {
-      nelem = ocl->buffers_nelem.at(0).at(pos);
+      nelem = ocl->buffers_nelem.at(d).at(pos);
       val.push_back(std::vector<T>(nelem));
     }
   }
