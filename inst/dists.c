@@ -20,6 +20,19 @@
 #define BATCHMAX 10
 #endif
 
+typedef struct BatchInfo {
+  int pari;  // The index of the first parameter in the batch
+  int batch; // Which batch are we estimating
+  int bpars; // How many pars are in this batch (this is just a helpful thing)
+  __constant uint *batches; // The pointer to the vector of batches
+  uint  *rng; // Pointer to the RNG state
+  uint  stype; // What type of sampler? (0) MCMC or (1) Direct?
+  float *pars; // the array of parameters
+  float *post; // pointer to the posterior probability
+  float *pptr;  // Pointer to pars[pari];
+} BatchInfo;
+
+
 // From Xorshift RNGs
 // George Marsaglia
 // https://doi.org/10.18637/jss.v008.i14

@@ -253,8 +253,9 @@ void fmcmc_calc(
       for (int row = 0; row < bnum; row++) {
         for (int col = 0; col <= row; col++) {
           q = qbase + col;
+          //Rcout << "p,q: " << p << "," << q << "row,col: " << row << "," << col << " invcov: " << *invcov << " mp,mq: " << m1.at(p) << "," << m1.at(q) << std::endl;
           // It's a symmetric matrix, so we don't need to loop over the whole thing
-          cmat->at(row, col) += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
+          cmat->at(row, col)   += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
           if (row != col) {
             cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
           }
@@ -265,6 +266,13 @@ void fmcmc_calc(
       }
     }
   }
+
+  /*
+  for (int bi = 0; bi < (int)batches.length(); bi++) {
+    cmat = &batch_cov.at(bi);
+    Rcout << *cmat << std::endl;
+  }
+  */
 
   // Save the iteration
   stats.add(iter);
@@ -336,7 +344,16 @@ void fmcmc_calc(
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
         // Calculate the cholesky decomposition
-        cholmat = arma::chol(*cmat, "lower");
+        try {
+          cholmat = arma::chol(*cmat, "lower");
+        }
+        catch (const std::runtime_error& error) {
+
+          Rcout << "Cholesky decomposition failed for matrix:" << std::endl;
+          Rcout << *cmat << std::endl;
+          exit(1);
+
+        }
         invcov  = arma::inv_sympd(*cmat);
         *aux_logdet = arma::log_det_sympd(*cmat);
         //Rcout << *cmat << std::endl;

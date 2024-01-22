@@ -82,13 +82,22 @@ void kernel gibbs (
   float proposed_den = 0;
   float jump_adjust = 0;
 
+  int cov_index = 0;
+
+
+  BatchInfo binfo;
+  // Some things are common to everything
+  binfo.batches = batches;
+  binfo.rng     = &s;
+
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is Gibbs sampling with an embedded Metropolis Hastings algorithm
     // We do the embedded algorithm because we do not know if we can directly
     // sample from the conditional posterior, and so instead, we use the MH
     // algorithm to sample for us.
 
-    out_post = 0;
+    out_post  = 0;
+    cov_index = 0;
 
     // Iterate through every parameter, in order, and calculate successive
     // conditional distributions
@@ -102,6 +111,11 @@ void kernel gibbs (
       current  = 0.0;
       proposed = 0.0;
 
+      binfo.pari    = pari;
+      binfo.batch   = batch;
+      binfo.bpars   = bpars;
+      binfo.stype   = stype;
+
       // Use the metropolis algorithm
       if (stype == 0) {
 
@@ -110,14 +124,14 @@ void kernel gibbs (
 
         #if USEMEAN > 0
         // Get the random values
-        mvrnorm(&s, &aux_mean[pari], &aux_chol[pari], &ppars[pari], bpars);
+        mvrnorm(&s, &aux_mean[pari], &aux_chol[cov_index], &ppars[pari], bpars);
         // Get the density of the current and proposed parameters
-        current_den  = lmvdnorm_inv_det(&pars[pari],  &aux_mean[pari], &aux_invcov[pari], aux_logdet[pari], bpars);
-        proposed_den = lmvdnorm_inv_det(&ppars[pari], &aux_mean[pari], &aux_invcov[pari], aux_logdet[pari], bpars);
+        current_den  = lmvdnorm_inv_det(&pars[pari],  &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
+        proposed_den = lmvdnorm_inv_det(&ppars[pari], &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
         jump_adjust  = current_den - proposed_den;
         #else
         // Get the random values
-        mvrnorm(&s, &pars[pari], &aux_chol[pari], &ppars[pari], bpars);
+        mvrnorm(&s, &pars[pari], &aux_chol[cov_index], &ppars[pari], bpars);
         #endif
 
         if (gid == 1) {
@@ -127,24 +141,23 @@ void kernel gibbs (
           //printf("determinant: %f\t%f %f\n", det, current_den, proposed_den);
         }
 
+        binfo.pars    = pars;
+        binfo.post    = &current;
+        binfo.pptr    = &pars[pari];
+
         // Get the current value of the conditional posterior
         @@function_name@@ (
-          &current,
-          pars,
-          pari,
-          bpars,
-          stype,
-          &s,
+          &binfo,
           @@fn_user_args@@
         );
+
+        binfo.pars    = ppars;
+        binfo.post    = &proposed;
+        binfo.pptr    = &ppars[pari];
+
         // Get the value of the proposed conditional posterior
         @@function_name@@ (
-          &proposed,
-          ppars,
-          pari,
-          bpars,
-          stype,
-          &s,
+          &binfo,
           @@fn_user_args@@
         );
         // Take the difference
@@ -177,13 +190,11 @@ void kernel gibbs (
         }
       } else {
         // If we're sampling directly
+        binfo.pars = ppars;
+        binfo.post = &proposed;
+        binfo.pptr = &ppars[pari];
         @@function_name@@ (
-          &proposed,
-          ppars,
-          pari,
-          bpars,
-          stype,
-          &s,
+          &binfo,
           @@fn_user_args@@
         );
         for (int i = 0; i < bpars; i++) {
@@ -193,8 +204,10 @@ void kernel gibbs (
         out_post += current;
       }
 
-      // increment pari for the number of parameters in this batch
+      // Increment pari for the number of parameters in this batch
       pari += bpars;
+      // Increment the index in the covariance vectors for the number of parameters in this batch
+      cov_index += bpars * (bpars + 1) / 2;
     }
   }
 
@@ -254,7 +267,7 @@ void kernel calc_mean (
     chains_done += ADDBATCHSIZE;
   }
 
-  //printf("pari %d, parnum: %d, chains: %d, mean: %f, index %d\n", pari, parnum, chains, mean, index);
+  //printf("pari %d, parnum: %d, chains: %d, mean: %f, index %d\n", pari, parnum, chains, par_mean, index);
   aux_mean[pari] = par_mean;
   accept[pari] = accept_mean;
 }
@@ -326,7 +339,7 @@ void kernel calc_cov (
     chains_done += ADDBATCHSIZE;
   }
 
-  //printf("gid %d, index %d, startpar %d, row %d, col %d, cov: %f\n", gid, index, startpar, row, col, cov);
+  //printf("gid %d, index %d, startpar %d, row %d, col %d, cov: %f, index0: %d, index1: %d\n", gid, index, startpar, row, col, cov, index0, index1);
 
   aux_invcov[gid] = cov;
 }
