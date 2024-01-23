@@ -27,20 +27,18 @@ struct PlatformInfo {
 //' @export clinfo
 // [[Rcpp::export]]
 void clinfo() {
-  // Error code
-  cl_int err;
   // Collect the platforms
   std::vector<cl::Platform> platforms;
   std::vector<DevVec> all_devices;
   // Collect the platforms
-  err = cl::Platform::get(&platforms);
+  cl::Platform::get(&platforms);
   // How many?
   Rcout << "Number of Platforms: " << platforms.size() << std::endl << std::endl;
 
   std::vector<PlatformInfo> pinfo_vec;
   std::vector<std::vector<DeviceInfo>> dinfo_vec;
 
-  for (int platform = 0; platform < platforms.size(); platform++) {
+  for (uint platform = 0; platform < platforms.size(); platform++) {
     Rcout << "Platform: " << platform << std::endl;
 
     // Get the Devices

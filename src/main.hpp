@@ -2,12 +2,12 @@
 #include <RcppArmadillo.h>
 #include <Rcpp.h>
 #include <CL/opencl.hpp>
-#include <map>
 using namespace Rcpp;
 
 #define maindef
 //#define rtype cl_float
 typedef cl_float rtype;
+typedef unsigned int uint;
 
 typedef NumericVector nvec;
 typedef NumericMatrix nmat;
@@ -27,35 +27,13 @@ struct bconf
   int TOTAL_BATCHES;
 };
 
-struct ravg
-{
-  rtype ratio;
-  int n;
-  int N;
-};
-
-struct ocl_pairs
-{
-  int pnum;
-  std::vector<int> dnum;
-  std::vector<int> work_items;
-};
-
-struct buffer_parameters {
-  int size;
-  int  nelem;
-  bool per_chain;
-};
-
 class OclHandler {
 private:
-  std::vector<ocl_pairs>               pairs;
   std::vector<cl::Platform>            all_platforms;
   std::vector<cl::Platform*>           platforms;
   // This vector will hold all the devices we're keeping track of
   std::vector<cl::Device>              devices;
   cl::Program::Sources                 sources;
-  std::vector<buffer_parameters>       buf_params;
   int buf_num;
 
   // Functions to get pointers dynamically
@@ -82,8 +60,8 @@ public:
   std::vector<cl::CommandQueue>        queues;
   std::vector<cl::Program>             programs;
   std::vector<cl::Kernel>              kernels;
-  std::vector<int>                     work_items;
-  int                                  ndev;
+  std::vector<int>                     chains;
+  uint                                 ndev;
   int                                  totalwi;
 
   OclHandler(List &dev, List &codeinfo);
@@ -102,8 +80,8 @@ public:
     int size = sizeof(T);
 
     // Instantiate the buffers vector if it doesn't already exist
-    if ((int)this->buffers.size() != this->ndev) {
-      for (int d = 0; d < this->ndev; d++)
+    if (this->buffers.size() != this->ndev) {
+      for (uint device = 0; device < this->ndev; device++)
       {
         this->buffers.push_back(std::vector<cl::Buffer>());
         this->buffers_nelem.push_back(std::vector<uint>());
@@ -111,13 +89,13 @@ public:
     }
 
     int twi;
-    for (int d = 0; d < this->ndev; d++)
+    for (uint d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
-      twi = (per_chain ? this->work_items[d] : 1) * nelem;
+      twi = (per_chain ? this->chains[d] : 1) * nelem * size;
       // Make the buffer
       this->buffers[d].push_back(
-        cl::Buffer(this->contexts[d], cl_mem, size * twi)
+        cl::Buffer(this->contexts[d], cl_mem, twi)
       );
       // Record how many elements are in this buffer
       this->buffers_nelem[d].push_back(
@@ -131,14 +109,6 @@ public:
     } else {
       named_buffers[name] = this->buffers[0].size() - 1;
     }
-
-    // Saving the buffer parameters for reading/writing
-    buffer_parameters bp = {
-      size,
-      nelem,
-      per_chain
-    };
-    this->buf_params.push_back(bp);
   }
 
   template <typename T>
@@ -148,9 +118,8 @@ public:
     bnum = get_buffno(out, bnum);
 
     int twi;
-    int size = this->buf_params[bnum].size;
 
-    for (int d = 0; d < this->ndev; d++)
+    for (uint d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
       twi = this->buffers_nelem[d].at(bnum);
@@ -158,7 +127,7 @@ public:
         this->buffers[d][bnum],
         CL_FALSE,
         0,
-        twi * size,
+        twi,
         get_ptr(out, d)
       );
     }
@@ -172,9 +141,8 @@ public:
     bnum = get_buffno(in, bnum);
 
     int twi;
-    int size = this->buf_params[bnum].size;
 
-    for (int d = 0; d < this->ndev; d++)
+    for (uint d = 0; d < this->ndev; d++)
     {
       // Some buffers need dev-specific sizes
       twi = this->buffers_nelem[d].at(bnum);
@@ -183,7 +151,7 @@ public:
         this->buffers[d][bnum],
         CL_FALSE,
         0,
-        twi * size,
+        twi,
         get_ptr(in, d)
       );
     }
@@ -220,7 +188,7 @@ public:
     uint nelem; 
 
     // Initialize 'val'
-    for (int d = 0; d < ocl->ndev; d++)
+    for (uint d = 0; d < ocl->ndev; d++)
     {
       nelem = ocl->buffers_nelem.at(d).at(pos);
       val.push_back(std::vector<T>(nelem));
@@ -231,12 +199,13 @@ public:
   // to work item 'wi'
   T* geti(int wi)
   {
-    int w = 0, i;
+    int w = 0;
+    uint i;
     // Loop over the different devices
     for (i = 0; i < ocl->ndev; i++)
     {
       // Accumulate the number of work items for each device
-      w += ocl->work_items[i];
+      w += ocl->chains[i];
       // If the work item 'wi' is less than the accumulated work
       // items, then it exists in device 'i'. Also, if we subtract
       // the latest device's work items from 'w', then we have the index of the first
@@ -244,7 +213,7 @@ public:
       // position in the i'th val vector of work item 'wi'.
       if (wi < w)
       {
-        w -= ocl->work_items[i];
+        w -= ocl->chains[i];
         break;
       }
     }
@@ -286,14 +255,14 @@ public:
 class Stats {
 private:
   int bhat_sign[2];
-  int iter_min;
+  uint iter_min;
 
   bool auto_burn;
-  int  auto_lag;
+  uint  auto_lag;
   rtype auto_sig;
 
   int n;
-  int index;
+  uint index;
   arma::vec lm_x;
   arma::vec lm_y0;
   arma::vec lm_y1;
@@ -303,7 +272,7 @@ private:
   void reg();
 public:
   int collect_signal;
-  int ncols;
+  uint ncols;
 
   rtype par_pred[3];
 

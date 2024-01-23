@@ -42,8 +42,8 @@ void showme(
   int p
 ){
   rtype v;
-  for (int d = 0; d < ocl.ndev ; d++) {
-    for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+  for (uint d = 0; d < ocl.ndev ; d++) {
+    for (int wi = 0; wi < ocl.chains[d] ; wi++) {
       v = odat.par.at(d, wi, p);
       // Increment the work item counter
       if (!std::isfinite(v)) {
@@ -124,10 +124,10 @@ void collect_samples(
   int irow = 0;
   int chain = 0;
   // Assign the chosen pars to the full sample
-  for (int d = 0; d < ocl.ndev ; d++) {
+  for (uint d = 0; d < ocl.ndev ; d++) {
     post_p = odat.post.getv(d);
     par_i  = odat.par.getv(d);
-    for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+    for (int wi = 0; wi < ocl.chains[d] ; wi++) {
       // First the iteration
       samples.at(rnum + irow, 0) = iter;
       // Second the chain
@@ -193,9 +193,9 @@ void fmcmc_calc(
 
   rtype *post_i;
   // Work item counter
-  for (int d = 0; d < ocl.ndev ; d++) {
+  for (uint d = 0; d < ocl.ndev ; d++) {
     post_i = odat.post.getv(d);
-    for (int wi = 0; wi < ocl.work_items[d] ; wi++) {
+    for (int wi = 0; wi < ocl.chains[d] ; wi++) {
       post0  = *post_i;
       post1 += post0 / cfg.CHAINS;
       // This is equivalent to post0 * post0 / cfg.CHAINS but more numerically stable
@@ -208,7 +208,7 @@ void fmcmc_calc(
   // We need to sum these portions to get the real mean and acceptance ratio
   rtype *mean_i, *accept_i;
   std::fill(m1.begin(), m1.end(), 0);
-  for (int d = 0; d < ocl.ndev ; d++) {
+  for (uint d = 0; d < ocl.ndev ; d++) {
     mean_i   = odat.aux_mean.getv(d);
     accept_i = odat.accepts.getv(d);
     for (int p = 0; p < cfg.NPARS; p++) {
@@ -242,7 +242,7 @@ void fmcmc_calc(
   // A pointer for the matrix that we're going to write to
   arma::fmat* cmat;
 
-  for (int device = 0; device < ocl.ndev ; device++) {
+  for (uint device = 0; device < ocl.ndev ; device++) {
     invcov = odat.aux_invcov.getv(device);
     // Loop through all batches, covariance is only calcualted per-batch
     p = 0;
@@ -317,7 +317,7 @@ void fmcmc_calc(
 
     // Here's the mean
     rtype *aux_mean;
-    for (int d = 0; d < ocl.ndev ; d++) {
+    for (uint d = 0; d < ocl.ndev ; d++) {
       aux_mean = odat.aux_mean.getv(d);
       for (int p = 0; p < cfg.NPARS; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
@@ -335,7 +335,7 @@ void fmcmc_calc(
     arma::fmat invcov, cholmat;
     bool chol_success = false;
 
-    for (int d = 0; d < ocl.ndev ; d++) {
+    for (uint d = 0; d < ocl.ndev ; d++) {
 
       aux_invcov = odat.aux_invcov.getv(d);
       aux_chol   = odat.aux_chol.getv(d);
@@ -491,7 +491,7 @@ Odata ocl_setup(
 
   int counter = 0;
   // loop through all devices to initialize per-device
-  for (int d = 0; d < ocl.ndev; d++)
+  for (uint d = 0; d < ocl.ndev; d++)
   {
     post_init  = odat.post.getv(d);
     par_init   = odat.par.getv(d);
@@ -539,7 +539,7 @@ Odata ocl_setup(
     }
 
     // Loop through the work-items per device
-    for (int chain = 0; chain < ocl.work_items[d]; chain++){
+    for (int chain = 0; chain < ocl.chains[d]; chain++){
       // Initialize the parameters
       for (int pari = 0; pari < cfg.NPARS; pari++)
       {

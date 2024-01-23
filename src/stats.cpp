@@ -6,6 +6,8 @@
 #include "main.hpp"
 #endif
 
+typedef unsigned int uint;
+
 Stats::Stats(List config, int ncols)
 {
   // If this is 1, start collecting samples
@@ -34,7 +36,7 @@ Stats::Stats(List config, int ncols)
   this->bhat_sign[1] = 0;
 
   // Minimum number of iterations
-  this->iter_min = this->auto_burn ? std::max(this->auto_lag, skip) : skip;
+  this->iter_min = this->auto_burn ? std::max((int)this->auto_lag, skip) : skip;
 
   // Linear model vectors
   this->lm_x  = arma::vec(this->auto_lag);
@@ -85,8 +87,8 @@ rtype Stats::get(int col)
 NumericMatrix Stats::to_mat()
 {
   NumericMatrix out(this->data.size(), this->ncols);
-  for (int row = 0; row < this->data.size(); row++) {
-    for (int col = 0; col < this->ncols; col++) {
+  for (uint row = 0; row < this->data.size(); row++) {
+    for (uint col = 0; col < this->ncols; col++) {
       out.at(row, col) = this->data.at(row).at(col);
     }
   }
@@ -99,7 +101,7 @@ void Stats::reg()
   if (this->collect_signal == 1) {
     return;
   }
-  int iter = this->data.size();
+  uint iter = this->data.size();
   // We don't do regression unless we have more than auto_lag elements
   if (iter < this->auto_lag) return;
 
@@ -108,7 +110,7 @@ void Stats::reg()
   int term1 = 2;
 
   if (iter == this->auto_lag) {
-    for (int i = 0; i < this->auto_lag; i++) {
+    for (uint i = 0; i < this->auto_lag; i++) {
       this->lm_y0.at(i) = this->data.at(i).at(term0);
       this->lm_y1.at(i) = this->data.at(i).at(term1);
       this->lm_x.at(i) = i;

@@ -38,12 +38,12 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
 
     uint plat_num   = plat_list["plat_num"];
     uint device_num = plat_list["dev_num"];
-    uint chains     = plat_list["work_items"];
+    uint nchains    = plat_list["work_items"];
    
     // Add this to the device specific vector
-    work_items.push_back(chains);
+    chains.push_back(nchains);
     // And add to the total work item count
-    totalwi += chains;
+    totalwi += nchains;
 
     // Get all the devices for this platform
     all_platforms[plat_num].getDevices(CL_DEVICE_TYPE_ALL, &plat_dev);
@@ -140,9 +140,9 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
 
 void OclHandler::finish()
 {
-  for (int i = 0; i < this->ndev; i++)
+  for (uint device = 0; device < this->ndev; device++)
   {
-    this->queues[i].finish();
+    this->queues[device].finish();
   }
 }
 
@@ -166,7 +166,7 @@ void OclHandler::run_kernel(std::string kernel_name)
   int buf_index = 0;
 
   // Loop through all the devices
-  for (int device = 0; device < this->ndev; device++)
+  for (uint device = 0; device < this->ndev; device++)
   {
     // Run the kernel
     this->kernels[device] = cl::Kernel(this->programs[device], kernel_name.c_str());
@@ -188,7 +188,7 @@ void OclHandler::run_kernel(std::string kernel_name)
 
     this->queues[device].enqueueNDRangeKernel(this->kernels[device],
                                          cl::NullRange,
-                                         cl::NDRange(this->work_items[device]),
+                                         cl::NDRange(this->chains[device]),
                                          cl::NullRange);
   }
 }
@@ -209,7 +209,7 @@ void OclHandler::run_mean(bconf &cfg)
   int buf_index = 0;
 
   // Loop through all the devices
-  for (int device = 0; device < this->ndev; device++)
+  for (uint device = 0; device < this->ndev; device++)
   {
     // Run the kernel
     this->kernels[device] = cl::Kernel(this->programs[device], kernel_name.c_str());
@@ -223,7 +223,7 @@ void OclHandler::run_mean(bconf &cfg)
     }
 
     // Set the number of chains specific to this device so that the loop doesn't overrun
-    this->kernels[device].setArg(arg_index, this->work_items[device]);
+    this->kernels[device].setArg(arg_index, this->chains[device]);
     arg_index++;
 
     this->queues[device].enqueueNDRangeKernel(this->kernels[device],
@@ -249,7 +249,7 @@ void OclHandler::run_cov(bconf &cfg)
   int buf_index = 0;
 
   // Loop through all the devices
-  for (int device = 0; device < this->ndev; device++)
+  for (uint device = 0; device < this->ndev; device++)
   {
     // Run the kernel
     this->kernels[device] = cl::Kernel(this->programs[device], kernel_name.c_str());
@@ -263,7 +263,7 @@ void OclHandler::run_cov(bconf &cfg)
     }
 
     // Set the number of chains specific to this device so that the loop doesn't overrun
-    this->kernels[device].setArg(arg_index, this->work_items[device]);
+    this->kernels[device].setArg(arg_index, this->chains[device]);
     arg_index++;
 
     this->queues[device].enqueueNDRangeKernel(this->kernels[device],
@@ -273,12 +273,7 @@ void OclHandler::run_cov(bconf &cfg)
   }
 }
 
-int OclHandler::bnum()
-{
-  return(this->buffers[0].size());
-}
-
 int OclHandler::bi()
 {
-  return(bnum() - 1);
+  return(this->buffers[0].size() - 1);
 }
