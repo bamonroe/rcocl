@@ -580,7 +580,7 @@ Odata ocl_setup(
 }
 
 //' @title Gather samples from _every_ chain
-//' @param kernel_code The code for the kernel
+//' @param codeinfo    The code for the kernel
 //' @param config      A list of configuration items
 //' @param init        The initial parameters
 //' @param init_mean   The initial value for the parameter mean
@@ -589,7 +589,7 @@ Odata ocl_setup(
 // [[Rcpp::export]]
 List full_mcmc
 (
-  String kernel_code,
+  List codeinfo,
   List config,
   NumericVector init,
   NumericVector init_mean,
@@ -640,7 +640,7 @@ List full_mcmc
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
-  OclHandler ocl(device_list, kernel_code);
+  OclHandler ocl(device_list, codeinfo);
   // Initialize the buffers on the devices
   Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, covinfo, batches, sampling_type);
 

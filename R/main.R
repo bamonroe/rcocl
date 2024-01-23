@@ -241,12 +241,15 @@ code_creator <- function(config, kernel_code, dat, algo) {
   code <- paste(code, collapse = "\n\n")
 
   # Write out the file for debugging purposes
-  fname <- "./full.c"
+  fname <- "./full.cl"
   fconn <- file(fname, open = "w")
   writeLines(text = code, con = fconn, sep = "")
   close(fconn)
 
-  code
+  checksum <- tools::md5sum(fname)
+  file.rename(from = fname, to = paste0(checksum, ".cl"))
+
+  list(code = code, checksum = checksum)
 }
 
 # Turn the init_sd vector into a vector holding the covariance information
@@ -314,11 +317,11 @@ gpu_mcmc <- function(
   covinfo <- get_covinfo(init_sd, config$batches)
 
   # Get the code
-  code <- code_creator(config, kernel_code, dat, algo = config["algo"])
+  codeinfo <- code_creator(config, kernel_code, dat, algo = config["algo"])
 
   # Collect the samples
   out <- full_mcmc(
-    kernel_code = code,
+    codeinfo = codeinfo,
     config = config,
     init = init,
     init_mean = minit,

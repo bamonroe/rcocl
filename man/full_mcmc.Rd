@@ -4,10 +4,10 @@
 \alias{full_mcmc}
 \title{Gather samples from _every_ chain}
 \usage{
-full_mcmc(kernel_code, config, init, init_mean, covinfo, dat)
+full_mcmc(codeinfo, config, init, init_mean, covinfo, dat)
 }
 \arguments{
-\item{kernel_code}{The code for the kernel}
+\item{codeinfo}{The code for the kernel}
 
 \item{config}{A list of configuration items}
 

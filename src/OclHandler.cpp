@@ -4,7 +4,7 @@
 
 #include <unistd.h>
 
-OclHandler::OclHandler(List &device_list, String &code)
+OclHandler::OclHandler(List &device_list, List &codeinfo)
 {
   // The current platform
   List plist;
@@ -12,6 +12,8 @@ OclHandler::OclHandler(List &device_list, String &code)
   std::vector<int> dnum;
   // A struct to hold the info per-platform
   ocl_pairs pair;
+
+  std::string kcode = codeinfo["code"];
 
 
   pairs = std::vector<ocl_pairs>(device_list.length());
@@ -33,7 +35,6 @@ OclHandler::OclHandler(List &device_list, String &code)
   }
 
   // Add the kernel code to the sources
-  std::string kcode = code.get_cstring();
   sources.push_back({kcode.c_str(), kcode.length()});
   // Get all platforms (drivers)
   cl::Platform::get(&platforms);
@@ -88,6 +89,8 @@ OclHandler::OclHandler(List &device_list, String &code)
         cl::Context({*devices[n]})
       );
 
+
+
       // Compile the program
       programs.push_back(
         cl::Program(
@@ -110,6 +113,39 @@ OclHandler::OclHandler(List &device_list, String &code)
         std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
         Rcout << buildlog << std::endl;
       }
+
+      // Save the compiled binary
+      
+      // First figure out how big the binary is for this device
+      std::vector<unsigned long> binSizes = programs[n].getInfo<CL_PROGRAM_BINARY_SIZES>();
+      // calculate the total number of bytes...
+      uint total_bytes = std::accumulate(binSizes.begin(), binSizes.end(), 0);
+
+      Rcout << "total bytes: " << total_bytes << std::endl;
+      // And make a char vector of the size of the total bytes
+      std::vector<char> binData (total_bytes);
+      // Make a vector pointing to these bytes
+      std::vector<char*> binaries;
+
+      // get the pointer to the first element of the binData
+      char* binChunk = &binData[0];
+
+      for (uint i = 0; i < binSizes.size(); i++) {
+        binaries.push_back(binChunk);
+        binChunk += binSizes[i];
+      }
+
+      programs[n].getInfo(CL_PROGRAM_BINARIES, &binaries[0]);
+
+      std::ofstream binaryfile("kernels.bin");
+
+      if(!binaryfile.good()) std::runtime_error("Failed to open kernels.bin for reading");
+      for (size_t i = 0; i < binaries.size(); ++i) {
+        binaryfile.write(binaries[i], binSizes[i]);
+      }
+
+      // Done making binaries
+
       // Make the queue for this device
       queues.push_back(
         cl::CommandQueue(contexts[n], *devices[n])

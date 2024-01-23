@@ -84,7 +84,9 @@ public:
   std::vector<int>                     work_items;
   int                                  ndev;
   int                                  totalwi;
-  OclHandler(List &dev, String &code);
+
+  OclHandler(List &dev, List &codeinfo);
+
   void finish();
   void run_kernel(std::string kernel_name);
   void run_mean(bconf &cfg);

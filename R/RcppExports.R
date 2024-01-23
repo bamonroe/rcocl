@@ -17,13 +17,13 @@ post_diag <- function(n, m, samples) {
 }
 
 #' @title Gather samples from _every_ chain
-#' @param kernel_code The code for the kernel
+#' @param codeinfo    The code for the kernel
 #' @param config      A list of configuration items
 #' @param init        The initial parameters
 #' @param init_mean   The initial value for the parameter mean
 #' @param covinfo     The initial covariance information
 #' @param dat         rtype precision data
-full_mcmc <- function(kernel_code, config, init, init_mean, covinfo, dat) {
-    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', kernel_code, config, init, init_mean, covinfo, dat)
+full_mcmc <- function(codeinfo, config, init, init_mean, covinfo, dat) {
+    .Call('_rcocl_full_mcmc', PACKAGE = 'rcocl', codeinfo, config, init, init_mean, covinfo, dat)
 }
 
