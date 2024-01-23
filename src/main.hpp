@@ -50,9 +50,10 @@ struct buffer_parameters {
 class OclHandler {
 private:
   std::vector<ocl_pairs>               pairs;
-  std::vector<cl::Platform>            platforms;
-  std::vector<std::vector<cl::Device>> all_devs;
-  std::vector<cl::Device*>             devices;
+  std::vector<cl::Platform>            all_platforms;
+  std::vector<cl::Platform*>           platforms;
+  // This vector will hold all the devices we're keeping track of
+  std::vector<cl::Device>              devices;
   cl::Program::Sources                 sources;
   std::vector<buffer_parameters>       buf_params;
   int buf_num;
