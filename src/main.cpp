@@ -333,6 +333,7 @@ void fmcmc_calc(
     // operations here will be dominated by the above calculation of covariance
     rtype* aux_invcov, *aux_chol, *aux_logdet;
     arma::fmat invcov, cholmat;
+    bool chol_success = false;
 
     for (int d = 0; d < ocl.ndev ; d++) {
 
@@ -343,18 +344,27 @@ void fmcmc_calc(
       for (int bi = 0; bi < (int)batches.length(); bi++) {
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
-        // Calculate the cholesky decomposition
-        try {
-          cholmat = arma::chol(*cmat, "lower");
+        // Calculate the cholesky decomposition, try up to 5 times to get it right
+        chol_success = false;
+        for (int chol_tries = 0; chol_tries < 5; chol_tries++) {
+          chol_success = arma::chol(cholmat, *cmat, "lower");
+          if (chol_success) {
+            break;
+          } else {
+            // Add a small amount to the diagonals to hopefully make the eigen values positive
+            *cmat += arma::eye<arma::fmat>(cmat->n_rows, cmat->n_rows) * 1e-5;
+          }
         }
-        catch (const std::runtime_error& error) {
 
+        if (! chol_success) {
           Rcout << "Batch (0-indexed): " << bi << std::endl;
-          Rcout << "Cholesky decomposition failed for matrix:" << std::endl;
+          Rcout << "Cholesky decomposition failed after 5 tries for matrix:" << std::endl;
           Rcout << *cmat << std::endl;
+          Rcout << "Eigenvalues:" << std::endl;
+          Rcout << arma::eig_sym(*cmat) << std::endl;
           exit(1);
-
         }
+
         invcov  = arma::inv_sympd(*cmat);
         *aux_logdet = arma::log_det_sympd(*cmat);
         //Rcout << *cmat << std::endl;
