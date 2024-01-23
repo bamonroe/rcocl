@@ -3,6 +3,7 @@
 #endif
 
 #include <unistd.h>
+#include <string>
 
 OclHandler::OclHandler(List &device_list, List &codeinfo)
 {
@@ -13,8 +14,10 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
   // A struct to hold the info per-platform
   ocl_pairs pair;
 
+  // This is the acutal code
   std::string kcode = codeinfo["code"];
-
+  // This is the md5sum of the code
+  std::string code_md5 = codeinfo["md5"];
 
   pairs = std::vector<ocl_pairs>(device_list.length());
 
@@ -51,17 +54,18 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
   totalwi = 0;
 
   // Loop through all the Device pairs
-  for (int i = 0; i < (int)pairs.size(); i++)
+  for (int plat_num = 0; plat_num < (int)pairs.size(); plat_num++)
   {
+    uint plat_index = pairs[plat_num].pnum;
     // Pointer to the i'th platform we care about
-    cl::Platform *plat = &platforms[pairs[i].pnum];
-    plat->getDevices(CL_DEVICE_TYPE_ALL, &all_devs[i]);
+    cl::Platform *plat = &platforms[pairs[plat_num].pnum];
+    plat->getDevices(CL_DEVICE_TYPE_ALL, &all_devs[plat_num]);
 
     // Every device passed as this list should exist, it's an error if it doesn't
-    if (all_devs[i].size() == 0)
+    if (all_devs[plat_num].size() == 0)
     {
       Rcout << "No devices found for platform "
-        << pairs[i].pnum
+        << pairs[plat_num].pnum
         << ". Check OpenCL installation!"
         << std::endl;
       exit(1);
@@ -69,59 +73,56 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
 
     // Get the pointers to the devices we'll actually use
     // And create individual contexts with them
-    int n, k, w;
-    for (int j = 0; j < (int)pairs[i].dnum.size(); j++)
+    int device_index, device_num, chains;
+    for (int j = 0; j < (int)pairs[plat_num].dnum.size(); j++)
     {
       // Get the device number for this platform
-      k = pairs[i].dnum[j];
+      device_num = pairs[plat_num].dnum[j];
       // Get the number of work items for this device
-      w = pairs[i].work_items[j];
+      chains = pairs[plat_num].work_items[j];
       // Add this to the device specific vector
-      work_items.push_back(w);
+      work_items.push_back(chains);
       // And add to the total work item count
-      totalwi += w;
+      totalwi += chains;
       // Hanging on to the pointers
-      devices.push_back(&all_devs[i][k]);
-      // How big is this list now?
-      n = devices.size() - 1;
+      devices.push_back(&all_devs[plat_num][device_num]);
+      // Index of this device in my list of devices
+      device_index = devices.size() - 1;
       // The individual contexts
       contexts.push_back(
-        cl::Context({*devices[n]})
+        cl::Context({*devices[device_index]})
       );
-
-
 
       // Compile the program
       programs.push_back(
         cl::Program(
-          contexts[n],
+          contexts[device_index],
           sources)
       );
 
-      int build_code = programs[n].build();
+      int build_code = programs[device_index].build();
       if (build_code != CL_SUCCESS)
       {
-        Rcout << "Error building for platform " << i << " device " << k << std::endl;
+        Rcout << "Error building for platform " << plat_num << " device " << device_num << std::endl;
         Rcout << "Error Code: " << build_code << std::endl;
 
-        std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
+        std::string buildlog = programs[device_index].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[device_index]);
         Rcout << buildlog << std::endl;
         exit(1);
       } else {
         Rcout << "Kernel built successfully." << std::endl;
         Rcout << "Build Log" << std::endl;
-        std::string buildlog = programs[n].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[n]);
+        std::string buildlog = programs[device_index].getBuildInfo<CL_PROGRAM_BUILD_LOG>(*devices[device_index]);
         Rcout << buildlog << std::endl;
       }
 
       // Save the compiled binary
-      
+
       // First figure out how big the binary is for this device
-      std::vector<unsigned long> binSizes = programs[n].getInfo<CL_PROGRAM_BINARY_SIZES>();
+      std::vector<unsigned long> binSizes = programs[device_index].getInfo<CL_PROGRAM_BINARY_SIZES>();
       // calculate the total number of bytes...
       uint total_bytes = std::accumulate(binSizes.begin(), binSizes.end(), 0);
 
-      Rcout << "total bytes: " << total_bytes << std::endl;
       // And make a char vector of the size of the total bytes
       std::vector<char> binData (total_bytes);
       // Make a vector pointing to these bytes
@@ -135,9 +136,10 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
         binChunk += binSizes[i];
       }
 
-      programs[n].getInfo(CL_PROGRAM_BINARIES, &binaries[0]);
+      programs[device_index].getInfo(CL_PROGRAM_BINARIES, &binaries[0]);
 
-      std::ofstream binaryfile("kernels.bin");
+      std::string filename = code_md5 + "_" + std::to_string(plat_index) + "_" + toString(device_num) + ".bin";
+      std::ofstream binaryfile(filename);
 
       if(!binaryfile.good()) std::runtime_error("Failed to open kernels.bin for reading");
       for (size_t i = 0; i < binaries.size(); ++i) {
@@ -148,7 +150,7 @@ OclHandler::OclHandler(List &device_list, List &codeinfo)
 
       // Make the queue for this device
       queues.push_back(
-        cl::CommandQueue(contexts[n], *devices[n])
+        cl::CommandQueue(contexts[device_index], *devices[device_index])
       );
     }
   }

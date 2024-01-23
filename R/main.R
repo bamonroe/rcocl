@@ -249,7 +249,7 @@ code_creator <- function(config, kernel_code, dat, algo) {
   checksum <- tools::md5sum(fname)
   file.rename(from = fname, to = paste0(checksum, ".cl"))
 
-  list(code = code, checksum = checksum)
+  list(code = code, md5 = checksum)
 }
 
 # Turn the init_sd vector into a vector holding the covariance information
