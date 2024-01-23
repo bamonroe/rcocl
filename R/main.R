@@ -260,6 +260,9 @@ get_covinfo <- function(init_sd, batches) {
   diag_index <- cumsum(1:max(batches))
   # Each batch defines a covariance matrix, there is no covariance between batches
   par_end <- 0
+  # Accumulate the number of elements in the batches so we know where to place them in the vector
+  vec_pos_accum <- 0
+
   for (bi in seq_along(batches)) {
     batch <- batches[bi]
     par_start <- par_end + 1
@@ -275,12 +278,15 @@ get_covinfo <- function(init_sd, batches) {
     logdet[bi] <- determinant(covmat, logarithm = TRUE)$modulus
 
     for (row in 1:batch) {
-      vec_pos <- par_start + diag_index[row] - 1
+      vec_pos <- vec_pos_accum + row * (row + 1) / 2
       invcov[vec_pos] <- invcovmat[row, row]
       cholesky[vec_pos] <- cholmat[row, row]
     }
+    vec_pos_accum <- vec_pos_accum + batch * (batch + 1) / 2
   }
-  list(invcov = invcov, cholesky = cholesky, logdet = logdet)
+
+  out <- list(invcov = invcov, cholesky = cholesky, logdet = logdet)
+  out
 }
 
 #' @title Run MCMC sampler on gpu

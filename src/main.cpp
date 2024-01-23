@@ -349,6 +349,7 @@ void fmcmc_calc(
         }
         catch (const std::runtime_error& error) {
 
+          Rcout << "Batch (0-indexed): " << bi << std::endl;
           Rcout << "Cholesky decomposition failed for matrix:" << std::endl;
           Rcout << *cmat << std::endl;
           exit(1);
