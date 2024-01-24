@@ -292,6 +292,21 @@ get_covinfo <- function(init_sd, batches) {
   out
 }
 
+# Check if the binary for this source file exists, if so indicate that it should be used
+check_for_binaries <- function(codeinfo, config) {
+  device_list <- lapply(config$device_list, function(dlist) {
+    fname <- paste0(codeinfo$md5, "_", dlist$plat_num, "_", dlist$dev_num, ".bin")
+    if (file.exists(fname)) {
+      dlist$use_bin <- 1
+    } else {
+      dlist$use_bin <- 0
+    }
+    dlist
+  })
+  config$device_list <- device_list
+  config
+}
+
 #' @title Run MCMC sampler on gpu
 #' @param kernel_code The code, or file, for the kernel
 #' @param config      A list of configuration items
@@ -318,6 +333,9 @@ gpu_mcmc <- function(
 
   # Get the code
   codeinfo <- code_creator(config, kernel_code, dat, algo = config["algo"])
+
+  # Figure out if the compiled binaries are present
+  config <- check_for_binaries(codeinfo, config)
 
   # Collect the samples
   out <- full_mcmc(
