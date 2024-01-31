@@ -696,9 +696,9 @@ List full_mcmc
     avg_time =  avg_time * (n / (n + 1)) + (diff / (n + 1));
     iter_time0 = iter_time1;
 
-    if (stats.collect_signal == 0) {
-      stats.check_collect();
-    } else {
+    stats.check_collect();
+
+    if (stats.collect_signal == 1) {
       citer++;
       collect_samples(odat, config, samples, ocl, iter, citer, draws_collected);
     }

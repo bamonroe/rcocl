@@ -59,7 +59,7 @@ void Stats::check_collect()
   } else {
     // If we're not auto-burning, then after the minimum iterations are met,
     // start collecting
-    this->collect_signal = this->data.size() < this->iter_min ? 0 : 1;
+    this->collect_signal = (this->data.size() - 1) < this->iter_min ? 0 : 1;
   }
 }
 
