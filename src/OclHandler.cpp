@@ -545,10 +545,12 @@ void OclHandler::run_kernel(std::string kernel_name)
   }
 }
 
-void OclHandler::run_mean(bconf &cfg)
+void OclHandler::run_mean(List &config)
 {
 
   std::string kernel_name = "calc_mean";
+
+  int npars  = config["npar"];
 
   std::vector<std::string> named_args {
     "par",
@@ -580,12 +582,12 @@ void OclHandler::run_mean(bconf &cfg)
 
     this->queues[device].enqueueNDRangeKernel(this->kernels[device],
                                          cl::NullRange,
-                                         cl::NDRange(cfg.NPARS),
+                                         cl::NDRange(npars),
                                          cl::NullRange);
   }
 }
 
-void OclHandler::run_cov(bconf &cfg)
+void OclHandler::run_cov(List &config)
 {
 
   std::string kernel_name = "calc_cov";
@@ -596,6 +598,8 @@ void OclHandler::run_cov(bconf &cfg)
     "batches",
     "parinfo",
   };
+
+  int cov_vec_size = config["cov_vec_size"];
 
   int arg_index = 0;
   int buf_index = 0;
@@ -620,7 +624,7 @@ void OclHandler::run_cov(bconf &cfg)
 
     this->queues[device].enqueueNDRangeKernel(this->kernels[device],
                                          cl::NullRange,
-                                         cl::NDRange(cfg.TOTAL_BATCHES),
+                                         cl::NDRange(cov_vec_size),
                                          cl::NullRange);
   }
 }

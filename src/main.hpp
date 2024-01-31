@@ -17,16 +17,6 @@ class OclHandler;
 
 uint64_t timeSinceEpochMillisec();
 
-struct bconf
-{
-  int NPARS;
-  int CHAINS;
-  int BURNSD;
-  int ADAPT_ALL;
-  int ADAPT_NONE;
-  int TOTAL_BATCHES;
-};
-
 class OclHandler {
 private:
   std::vector<cl::Platform>            all_platforms;
@@ -68,8 +58,8 @@ public:
 
   void finish();
   void run_kernel(std::string kernel_name);
-  void run_mean(bconf &cfg);
-  void run_cov(bconf &cfg);
+  void run_mean(List &config);
+  void run_cov(List &config);
   int bnum();
   int bi();
 

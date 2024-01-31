@@ -174,6 +174,9 @@ clean_config <- function(config, init, init_sd) {
     stop("The specified sampler vector is longer than the number of batches, you need to fix this.")
   }
 
+  # Figure out the total size of the covariance related lower triangle matricies
+  config$cov_vec_size <-  sum(sapply(config$batches, function(bnum) bnum * (bnum + 1) / 2))
+
   # we actually want a uint vector to pass around in C++
   config$sampler <- ifelse(config$sampler == "mcmc", 0, 1)
   # This needs to be 0-1

@@ -35,27 +35,8 @@ struct Odata {
   Ovec<cl_uint> stype;
 };
 
-void showme(
-  Odata &odat,
-  OclHandler &ocl,
-  bconf &cfg,
-  int p
-){
-  rtype v;
-  for (uint d = 0; d < ocl.ndev ; d++) {
-    for (int wi = 0; wi < ocl.chains[d] ; wi++) {
-      v = odat.par.at(d, wi, p);
-      // Increment the work item counter
-      if (!std::isfinite(v)) {
-        Rcout << "d: " <<d << " wi: " << wi << " par: " << v  << std::endl;
-      }
-    }
-  }
-}
-
 void fmcmc_display(
   Stats &stats,
-  bconf &cfg,
   int iter,
   int citer,
   List config
@@ -163,7 +144,6 @@ float cond_igamma(float data_mean, float cond_sd, int n) {
 
 void fmcmc_calc(
   Odata &odat,
-  bconf &cfg,
   NumericMatrix &samples,
   int iter,
   OclHandler &ocl,
@@ -171,8 +151,14 @@ void fmcmc_calc(
   std::vector<rtype> &m1,
   std::vector<rtype> &m2,
   std::vector<rtype> &a1,
-  List config
+  List &config
 ){
+
+  int chains      = config["chains"];
+  int burn_sd     = config["burn_sd"];
+  int npars       = config["npar"];
+  bool adapt_all  = config["adapt_all"];
+  bool adapt_none = config["adapt_none"];
 
   // For variance I'm using the formula
   // E(X^2) - E(X)^2
@@ -197,9 +183,9 @@ void fmcmc_calc(
     post_i = odat.post.getv(d);
     for (int wi = 0; wi < ocl.chains[d] ; wi++) {
       post0  = *post_i;
-      post1 += post0 / cfg.CHAINS;
-      // This is equivalent to post0 * post0 / cfg.CHAINS but more numerically stable
-      post2 += exp(2 * log(post0) - log(cfg.CHAINS));
+      post1 += post0 / chains;
+      // This is equivalent to post0 * post0 / chains but more numerically stable
+      post2 += exp(2 * log(post0) - log(chains));
       post_i++;
     }
   }
@@ -211,7 +197,7 @@ void fmcmc_calc(
   for (uint d = 0; d < ocl.ndev ; d++) {
     mean_i   = odat.aux_mean.getv(d);
     accept_i = odat.accepts.getv(d);
-    for (int p = 0; p < cfg.NPARS; p++) {
+    for (int p = 0; p < npars; p++) {
       m1.at(p) += *mean_i;
       a1.at(p) += *accept_i;
       // Increment the iterators
@@ -299,7 +285,6 @@ void fmcmc_calc(
         Rcout << "  p:    " << p  << std::endl;
         Rcout << "  mean: " << m1.at(p) << std::endl;
         Rcout << "  std:  " << cmat->at(row, row) << std::endl;
-        showme(odat, ocl, cfg, p);
         std::exit(1);
       }
       p++;
@@ -311,15 +296,15 @@ void fmcmc_calc(
   // It can always be OFF with 'ADAPT_NONE'
   // It can be on, but only after BURNSD has passed, and you are not collecting samples
   if (
-      ((iter >= cfg.BURNSD && stats.collect_signal == 0) || (cfg.ADAPT_ALL == 1)) &&
-      (! cfg.ADAPT_NONE)
+      ((iter >= burn_sd && stats.collect_signal == 0) || (adapt_all)) &&
+      (! adapt_none)
     ) {
 
     // Here's the mean
     rtype *aux_mean;
     for (uint d = 0; d < ocl.ndev ; d++) {
       aux_mean = odat.aux_mean.getv(d);
-      for (int p = 0; p < cfg.NPARS; p++) {
+      for (int p = 0; p < npars; p++) {
         // Adjust this by a scaling factor to keep acceptance rates in a good range
         *aux_mean = m1.at(p);
         aux_mean++;
@@ -389,7 +374,7 @@ void fmcmc_calc(
 
 Odata ocl_setup(
   OclHandler    &ocl,
-  bconf         &cfg,
+  List          &config,
   List          &dat,
   NumericVector &init,
   NumericVector &init_mean,
@@ -398,6 +383,9 @@ Odata ocl_setup(
   IntegerVector &sampling_type
 ) {
 
+  int npars  = config["npar"];
+  int chains = config["chains"];
+
   NumericVector init_invcov = covinfo["invcov"];
   NumericVector init_chol   = covinfo["cholesky"];
   NumericVector init_logdet = covinfo["logdet"];
@@ -405,11 +393,11 @@ Odata ocl_setup(
   // Buffer for the posterior 
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true, "post");
   // Buffer for parameters
-  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "par");
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, npars, true, "par");
   // Buffer to hold the state for RNG
   ocl.make_buffer<cl_uint>(CL_MEM_READ_WRITE, 1, true, "rng");
   // Buffer for the mean of the proposal distributions
-  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, cfg.NPARS, false, "aux_mean");
+  ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, npars, false, "aux_mean");
 
   // Buffer for the inverse covariance of the proposal distributions
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, init_invcov.length(), false, "aux_invcov");
@@ -419,7 +407,7 @@ Odata ocl_setup(
   ocl.make_buffer<rtype>(CL_MEM_READ_ONLY, init_logdet.length(), false, "aux_logdet");
 
   // Buffer to hold the average acceptance states
-  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, cfg.NPARS, true, "accepts");
+  ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, npars, true, "accepts");
   // Buffer to hold the batch infamtion
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
   // Buffer to hold the sampling type infamtion
@@ -427,7 +415,7 @@ Odata ocl_setup(
 
   // Buffer to hold the info for the calculation of mean and covariance
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, 2, false, "parinfo");
-  std::vector<cl_uint> parinfo {(cl_uint)cfg.NPARS, (cl_uint)cfg.CHAINS};
+  std::vector<cl_uint> parinfo {(cl_uint)npars, (cl_uint)chains};
   ocl.write_buffer<cl_uint*>(parinfo.data(), ocl.bi());
   ocl.finish();
 
@@ -532,7 +520,7 @@ Odata ocl_setup(
     }
 
     // Loop through parameter-specific inits
-    for (int i = 0; i < cfg.NPARS; i++)
+    for (int i = 0; i < npars; i++)
     {
       *mean_init = init_mean[i];
       mean_init++;
@@ -541,9 +529,9 @@ Odata ocl_setup(
     // Loop through the work-items per device
     for (int chain = 0; chain < ocl.chains[d]; chain++){
       // Initialize the parameters
-      for (int pari = 0; pari < cfg.NPARS; pari++)
+      for (int pari = 0; pari < npars; pari++)
       {
-        *par_init  = init[pari + cfg.NPARS * counter];
+        *par_init  = init[pari + npars * counter];
         *accept_init  = 0.0;
         par_init++;
         accept_init++;
@@ -627,22 +615,16 @@ List full_mcmc
 
   // The device number
   List device_list = config["device_list"];
-  // Some pieces need to be carried around, and List types don't always
-  // play well with others, so let's save them in a struct
-  bconf cfg = {
-    config["npar"],
-    config["chains"],
-    config["burn_sd"],
-    config["adapt_all"],
-    config["adapt_none"],
-    total_batches,
-  };
+
+  // Most functions don't like calling Rcpp List items directly
+  int chains = config["chains"];
+  int npars  = config["npar"];
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
   OclHandler ocl(device_list, codeinfo);
   // Initialize the buffers on the devices
-  Odata odat = ocl_setup(ocl, cfg, dat, init, init_mean, covinfo, batches, sampling_type);
+  Odata odat = ocl_setup(ocl, config, dat, init, init_mean, covinfo, batches, sampling_type);
 
   // Set the numeric vector that will hold all the samples
   // Extra cols:
@@ -650,7 +632,7 @@ List full_mcmc
   //   chain
   //   iteration
   int extra_cols = 3;
-  NumericMatrix samples(draws * cfg.CHAINS, cfg.NPARS + extra_cols);
+  NumericMatrix samples(draws * chains, npars + extra_cols);
 
   // Sum statistics
   // Extra cols:
@@ -661,12 +643,12 @@ List full_mcmc
   //  mean parameter
   //  mean standard deviation
   //  mean acceptance
-  Stats stats(config, 3 * cfg.NPARS + 3);
+  Stats stats(config, 3 * npars + 3);
 
   // Between chain variance
-  std::vector<rtype> m1(cfg.NPARS);
-  std::vector<rtype> m2(cfg.NPARS);
-  std::vector<rtype> a1(cfg.NPARS);
+  std::vector<rtype> m1(npars);
+  std::vector<rtype> m2(npars);
+  std::vector<rtype> a1(npars);
 
   // This is the number of iterations from when the collect signal was given
   int citer = -1;
@@ -685,8 +667,8 @@ List full_mcmc
 
     // Run the kernel on all devices
     ocl.run_kernel(algo);
-    ocl.run_mean(cfg);
-    ocl.run_cov(cfg);
+    ocl.run_mean(config);
+    ocl.run_cov(config);
     // Read result from GPU to here
     ocl.read_buffer<Ovec<rtype>&>(odat.post);
     ocl.read_buffer<Ovec<rtype>&>(odat.par);
@@ -697,7 +679,7 @@ List full_mcmc
     ocl.finish();
 
     // Calculate the jump distribution
-    fmcmc_calc(odat, cfg, samples, iter, ocl, stats, m1, m2, a1, config);
+    fmcmc_calc(odat, samples, iter, ocl, stats, m1, m2, a1, config);
 
     ocl.finish();
 
@@ -716,7 +698,7 @@ List full_mcmc
     }
 
     // Display some information
-    fmcmc_display(stats, cfg, iter, citer, config);
+    fmcmc_display(stats, iter, citer, config);
 
     if (draws_collected == draws) {
       break;
