@@ -224,7 +224,10 @@ void kernel gibbs (
   post_out[gid] = out_post;
 }
 
-#define ADDBATCHSIZE 2048
+// The user can specify a batchsize
+#ifndef ADDBATCHSIZE
+#define ADDBATCHSIZE 1024
+#endif
 
 void kernel calc_mean (
   // first two args are mandatory
