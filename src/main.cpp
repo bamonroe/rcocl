@@ -84,10 +84,10 @@ void collect_samples(
 
   // Keep every ikeep iterations
   int ikeep = config["keep_every"];
-  // The number of chains
-  int chains = config["chains"];
   // The number of parameters
   int npar = config["npar"];
+  // The number of chains to be collected
+  int collect_chains = config["collect_chains"];
 
   // If we're not in an ikeep iteration, just skip ahead
   if (citer % ikeep != 0) {
@@ -100,7 +100,7 @@ void collect_samples(
   rtype *post_p, *par_i;
 
   // The row of the datset
-  int rnum = (citer / ikeep) * chains;
+  int rnum = (citer / ikeep) * collect_chains;
 
   int irow = 0;
   int chain = 0;
@@ -109,6 +109,12 @@ void collect_samples(
     post_p = odat.post.getv(d);
     par_i  = odat.par.getv(d);
     for (int wi = 0; wi < ocl.chains[d] ; wi++) {
+
+      // If we've already collected enough chains, break out
+      if (chain >= collect_chains) {
+        break;
+      }
+
       // First the iteration
       samples.at(rnum + irow, 0) = iter;
       // Second the chain
@@ -617,8 +623,8 @@ List full_mcmc
   List device_list = config["device_list"];
 
   // Most functions don't like calling Rcpp List items directly
-  int chains = config["chains"];
-  int npars  = config["npar"];
+  int collect_chains = config["collect_chains"];
+  int npars = config["npar"];
 
   // Now actually begin initializing the OpenCL stuff
   // Get all platforms (devices)
@@ -632,7 +638,7 @@ List full_mcmc
   //   chain
   //   iteration
   int extra_cols = 3;
-  NumericMatrix samples(draws * chains, npars + extra_cols);
+  NumericMatrix samples(draws * collect_chains, npars + extra_cols);
 
   // Sum statistics
   // Extra cols:

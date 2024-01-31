@@ -144,6 +144,11 @@ clean_config <- function(config, init, init_sd) {
 
   config$chains <- chains
 
+  # how many chains are being collected
+  config <- set_default(config, "collect_chains", chains)
+  # can't collect more chains than there are ones that are run
+  config$collect_chains <- min(config$collect_chains, chains)
+
   # Check that the init argument is Fine
   init <- check_init(init, config)
 
