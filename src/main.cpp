@@ -134,18 +134,78 @@ void collect_samples(
 
 }
 
-float cond_norm(float data_mean, float cond_sd, int n) {
-  // This isn't the whole formula. This assumes a prior mean of 0, and a prior
-  // standard deviation approaching Inf. This is an improper prior, but Gelman
-  // shows this still results in a proper posterior.
-  return Rf_rnorm(data_mean, cond_sd / (float)n);
+void cond_mvnorm(arma::fmat *cmat, std::vector<float> &means, int pari, List &config) {
+
+  int bnum = cmat->n_rows;
+  int chains = config["chains"];
+
+  float prior_mu  = config["ergodic_mean_prior_mu"];
+  float prior_cov = config["ergodic_mean_prior_invcov"];
+
+  // The inverse of the prior matrix
+  arma::fmat prior_mat(bnum, bnum);
+  prior_mat.diag().fill(prior_cov);
+  if (prior_cov != 0) {
+    prior_mat = arma::inv_sympd(prior_mat);
+  }
+
+  // The inverse of the calculated covariance matrix
+  arma::fmat invcov = arma::inv_sympd(*cmat);
+
+  // The covariance for the conditional normal
+  arma::fmat cond_cov = prior_mat + invcov * chains;
+  cond_cov = arma::inv_sympd(cond_cov);
+
+  // We set the prior mean to 0 so we don't need to calculate part of the term
+  // but I'll set the math here anyway, maybe it'll be worth setting as a config item later
+
+  arma::fvec prior_mean(bnum);
+  prior_mean.fill(prior_mu);
+  // Take the means from the already calculated mean vector, and copy the memory
+  arma::fvec calc_mean(&means.at(pari), bnum, true, false);
+
+  arma::fvec cond_mean = prior_mat * prior_mean + chains * invcov * calc_mean;
+  cond_mean = cond_cov * cond_mean;
+
+  arma::fvec new_mean = arma::mvnrnd(cond_mean, cond_cov);
+
+  //Rcout << means.at(0) << " " << new_mean.at(0) << std::endl;
+
+
+  // Fill the mean vector with the new means
+  for (int i = pari; i < (pari + bnum); i++) {
+    means.at(i) = new_mean.at(i - pari);
+  }
+
 }
 
-float cond_igamma(float data_mean, float cond_sd, int n) {
-  // this also improperly sets alpha and beta prior parameters to 0
-  float out = Rf_rgamma((float)n / 2, 1 / ((float)n * cond_sd / 2));
-  out = std::sqrt(out);
-  return out;
+void cond_invwishart(arma::fmat *cmat, std::vector<float> &means, int pari, List &config) {
+
+  int chains = config["chains"];
+  int bnum = cmat->n_rows;
+
+  // The prior number of observations. Proper distribution is > 0
+  float prior_v   = config["ergodic_cov_prior_mu"];
+  float prior_cov = config["ergodic_cov_prior_cov"];
+
+  // The inverse of the prior matrix
+  arma::fmat prior_mat(bnum, bnum);
+  prior_mat.diag().fill(prior_cov);
+
+  if (prior_cov != 0.0) {
+    prior_mat = arma::inv_sympd(prior_mat);
+  }
+
+  // The deviations
+  arma::fmat calc_deviations = *cmat * chains;
+  arma::fmat calc_term2 = prior_mat + calc_deviations;
+
+  // Calculate the new covariance using inverse-wishart distribution
+  // and overwrite the cmat matrix
+  arma::fmat new_cov = iwishrnd(calc_term2, chains + prior_v);
+  *cmat = new_cov;
+
+
 }
 
 void fmcmc_calc(
@@ -233,7 +293,6 @@ void fmcmc_calc(
   rtype *invcov;
   // A pointer for the matrix that we're going to write to
   arma::fmat* cmat;
-
   for (uint device = 0; device < ocl.ndev ; device++) {
     invcov = odat.aux_invcov.getv(device);
     // Loop through all batches, covariance is only calcualted per-batch
@@ -247,9 +306,9 @@ void fmcmc_calc(
           q = qbase + col;
           //Rcout << "p,q: " << p << "," << q << "row,col: " << row << "," << col << " invcov: " << *invcov << " mp,mq: " << m1.at(p) << "," << m1.at(q) << std::endl;
           // It's a symmetric matrix, so we don't need to loop over the whole thing
-          cmat->at(row, col)   += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
+          cmat->at(row, col)   += *invcov - (m1.at(p) * m1.at(q) / (ocl.ndev));
           if (row != col) {
-            cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q) / ocl.ndev);
+            cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q) / (ocl.ndev));
           }
           // Increment the row varaible
           invcov++;
@@ -265,6 +324,23 @@ void fmcmc_calc(
     Rcout << *cmat << std::endl;
   }
   */
+  bool ergodic_mean_adj = config["ergodic_mean_adj"];
+  bool ergodic_cov_adj  = config["ergodic_cov_adj"];
+  // Here we're updating the mean and covariance matrix so ensure detailed balance
+  p = 0;
+  for (int bi = 0; bi < (int)batches.length(); bi++) {
+    bnum = batches.at(bi);
+    cmat = &batch_cov.at(bi);
+    // Update the mean with a conditional multivariate normal values
+    if (ergodic_mean_adj) {
+      cond_mvnorm(cmat, m1, p, config);
+    }
+    // Update the covariance using an inverse-wishart
+    if (ergodic_cov_adj) {
+      cond_invwishart(cmat, m1, p, config);
+    }
+    p += bnum;
+  }
 
   // Save the iteration
   stats.add(iter);
@@ -296,6 +372,7 @@ void fmcmc_calc(
       p++;
     }
   }
+
 
   // There are several configurations that control whether we adaptively update the jump vector.
   // It can always be ON with 'ADAPT_ALL'

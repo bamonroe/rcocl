@@ -205,7 +205,7 @@ void inverse_chol(
 //' @param dim        the dimension of the covariance matrix
 void mvrnorm(
   uint*  rng,
-  global float* mean,
+  float* mean,
   global float* lower_chol,
   float* output,
   int    dim

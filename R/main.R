@@ -134,6 +134,15 @@ clean_config <- function(config, init, init_sd) {
   config <- set_default(config, "adapt_all",  FALSE)
   # Should the adaptive jump rule be applied to NO iterations?
   config <- set_default(config, "adapt_none", FALSE)
+
+  # Should we sample mean and covariance randomly to ensure ergodicity
+  config <- set_default(config, "ergodic_mean_adj", TRUE)
+  config <- set_default(config, "ergodic_cov_adj", TRUE)
+  config <- set_default(config, "ergodic_cov_prior_mu", 1)
+  config <- set_default(config, "ergodic_cov_prior_cov", .1)
+  config <- set_default(config, "ergodic_mean_prior_mu",  0)
+  config <- set_default(config, "ergodic_mean_prior_invcov", .0001)
+
   # Use the auto-burn rule to determine how long to warmup
   config <- set_default(config, "auto_burn",  FALSE)
   config <- set_default(config, "auto_lag",   100)

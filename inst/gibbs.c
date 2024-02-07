@@ -47,10 +47,11 @@ void kernel gibbs (
   uint s = rng_state[gid];
 
   // The parameter vector for this model
-  float pars[NPAR], ppars[NPAR];
+  float pars[NPAR], ppars[NPAR], means[NPAR];
   for (int i = 0; i < NPAR; i++) {
     pars[i]  = par[gid * NPAR + i];
     ppars[i] = pars[i];
+    means[i] = aux_mean[i];
   }
 
   // The acceptance rate for each parameter
@@ -124,11 +125,11 @@ void kernel gibbs (
 
         #if USEMEAN > 0
         // Get the random values
-        mvrnorm(&s, &aux_mean[pari], &aux_chol[cov_index], &ppars[pari], bpars);
+        mvrnorm(&s, &means[pari], &aux_chol[cov_index], &ppars[pari], bpars);
         // Get the density of the current and proposed parameters
         current_den  = lmvdnorm_inv_det(&pars[pari],  &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
         proposed_den = lmvdnorm_inv_det(&ppars[pari], &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
-        jump_adjust  = current_den - proposed_den;
+        jump_adjust  = (current_den - proposed_den);
         #else
         // Get the random values
         mvrnorm(&s, &pars[pari], &aux_chol[cov_index], &ppars[pari], bpars);
@@ -336,7 +337,7 @@ void kernel calc_cov (
       tmp += (par[index0] * par[index1]);
     }
 
-    tmp = tmp / (float)chains;
+    tmp = tmp / (float)(chains);
 
     cov += tmp;
     chains_done += ADDBATCHSIZE;
