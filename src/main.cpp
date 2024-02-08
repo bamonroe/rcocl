@@ -61,7 +61,6 @@ void fmcmc_display(
   // Also we want to show the collected iters
   std::string prefix;
   if ((citer >= 0) & (citer % ikeep == 0)) {
-    showme = true;
     prefix = "**";
   } else {
     prefix = "@@";

@@ -379,5 +379,8 @@ gpu_mcmc <- function(
   out[["samples"]] <- as.data.frame(out[["samples"]])
   colnames(out[["samples"]]) <- c("iter", "chain", "posterior", pnames)
 
+  # We also want to return the final, full, config
+  out$config <- config
+
   out
 }
