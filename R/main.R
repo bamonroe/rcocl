@@ -120,6 +120,8 @@ clean_config <- function(config, init, init_sd) {
   # Some optional things have requirements still
   # Which parameter to monitor in the output
   config <- set_default(config, "show_sd",    0)
+  # How often do we show the output of the iterations
+  config <- set_default(config, "show_every", 1)
   # The multiplier of the parameter standard deviation to get the jump vector
   config <- set_default(config, "sd_mult",    1)
   # How many times should the gibbs sampler loop on the device. Jump vector is not updated between runs, and only the values of the last run is saved.

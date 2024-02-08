@@ -42,6 +42,7 @@ void fmcmc_display(
   List config
 ) {
 
+  int show_every = config["show_every"];
   int show_sd = config["show_sd"];
   int ikeep = config["keep_every"];
 
@@ -51,22 +52,34 @@ void fmcmc_display(
   rtype sd     = stats.get(3 + 3 * show_sd + 1);
   rtype accept = stats.get(3 + 3 * show_sd + 2);
 
-  if ((citer >= 0) & (citer % ikeep == 0)) {
-    Rcout  << "**";
-  } else {
-    Rcout  << "@@";
+  bool showme = false;
+  // We want to show every "show_every" iteration
+  if (iter == 0 || iter % show_every == 0) {
+    showme = true;
   }
 
-  Rcout  
-    << "iter: "    << std::left << std::setw(6) << iter
-    << " post: "   << std::left << std::setw(10) << post
-    << " par["     << show_sd << "]: " << std::right << std::setw(10) << std::setprecision(6) << std::fixed << par
-    << "  sd["     << show_sd << "]: " << std::left << std::setw(10) << std::setprecision(6) << std::fixed << sd  << std::left << std::setw(10)
-    << " accept: " << std::left << std::setw(10) << accept
-    << std::endl;
+  // Also we want to show the collected iters
+  std::string prefix;
+  if ((citer >= 0) & (citer % ikeep == 0)) {
+    showme = true;
+    prefix = "**";
+  } else {
+    prefix = "@@";
+  }
 
-  if ((stats.collect_signal > 0) & (citer < 0)) {
-    Rcout << "\n** Start Collecting" << std::endl;
+  if (showme) {
+    Rcout  
+      << prefix
+      << "iter: "    << std::left << std::setw(6) << iter
+      << " post: "   << std::left << std::setw(10) << post
+      << " par["     << show_sd << "]: " << std::right << std::setw(10) << std::setprecision(6) << std::fixed << par
+      << "  sd["     << show_sd << "]: " << std::left << std::setw(10) << std::setprecision(6) << std::fixed << sd  << std::left << std::setw(10)
+      << " accept: " << std::left << std::setw(10) << accept
+      << std::endl;
+
+    if ((stats.collect_signal > 0) & (citer < 0)) {
+      Rcout << "\n** Start Collecting" << std::endl;
+    }
   }
 
 }
