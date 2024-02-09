@@ -209,15 +209,42 @@ void cond_invwishart(arma::fmat *cmat, std::vector<float> &means, int pari, List
   }
 
   // The deviations
-  arma::fmat calc_deviations = *cmat * chains;
+  arma::fmat calc_deviations = *cmat * (chains - 0);
+
   arma::fmat calc_term2 = prior_mat + calc_deviations;
 
   // Calculate the new covariance using inverse-wishart distribution
   // and overwrite the cmat matrix
   arma::fmat new_cov = iwishrnd(calc_term2, chains + prior_v);
+  //Rcout << new_cov << std::endl;
   *cmat = new_cov;
 
 
+}
+
+void ergodic_adj(std::vector<arma::fmat> &batch_cov, std::vector<rtype> &m1, List &config) {
+
+  bool ergodic_mean_adj = config["ergodic_mean_adj"];
+  bool ergodic_cov_adj  = config["ergodic_cov_adj"];
+  NumericVector batches = config["batches"];
+  arma::fmat* cmat;
+
+  // Here we're updating the mean and covariance matrix so ensure detailed balance
+  int p = 0;
+  int bnum = 0;
+  for (int bi = 0; bi < (int)batches.length(); bi++) {
+    bnum = batches.at(bi);
+    cmat = &batch_cov.at(bi);
+    // Update the mean with a conditional multivariate normal values
+    if (ergodic_mean_adj) {
+      cond_mvnorm(cmat, m1, p, config);
+    }
+    // Update the covariance using an inverse-wishart
+    if (ergodic_cov_adj) {
+      cond_invwishart(cmat, m1, p, config);
+    }
+    p += bnum;
+  }
 }
 
 void fmcmc_calc(
@@ -262,8 +289,7 @@ void fmcmc_calc(
     for (int wi = 0; wi < ocl.chains[d] ; wi++) {
       post0  = *post_i;
       post1 += post0 / chains;
-      // This is equivalent to post0 * post0 / chains but more numerically stable
-      post2 += exp(2 * log(post0) - log(chains));
+      post2 += (post0 / chains) * post0;
       post_i++;
     }
   }
@@ -318,9 +344,9 @@ void fmcmc_calc(
           q = qbase + col;
           //Rcout << "p,q: " << p << "," << q << "row,col: " << row << "," << col << " invcov: " << *invcov << " mp,mq: " << m1.at(p) << "," << m1.at(q) << std::endl;
           // It's a symmetric matrix, so we don't need to loop over the whole thing
-          cmat->at(row, col)   += *invcov - (m1.at(p) * m1.at(q) / (ocl.ndev));
+          cmat->at(row, col)   += *invcov - m1.at(p) * m1.at(q);
           if (row != col) {
-            cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q) / (ocl.ndev));
+            cmat->at(col, row) += *invcov - m1.at(p) * m1.at(q);
           }
           // Increment the row varaible
           invcov++;
@@ -330,29 +356,7 @@ void fmcmc_calc(
     }
   }
 
-  /*
-  for (int bi = 0; bi < (int)batches.length(); bi++) {
-    cmat = &batch_cov.at(bi);
-    Rcout << *cmat << std::endl;
-  }
-  */
-  bool ergodic_mean_adj = config["ergodic_mean_adj"];
-  bool ergodic_cov_adj  = config["ergodic_cov_adj"];
-  // Here we're updating the mean and covariance matrix so ensure detailed balance
-  p = 0;
-  for (int bi = 0; bi < (int)batches.length(); bi++) {
-    bnum = batches.at(bi);
-    cmat = &batch_cov.at(bi);
-    // Update the mean with a conditional multivariate normal values
-    if (ergodic_mean_adj) {
-      cond_mvnorm(cmat, m1, p, config);
-    }
-    // Update the covariance using an inverse-wishart
-    if (ergodic_cov_adj) {
-      cond_invwishart(cmat, m1, p, config);
-    }
-    p += bnum;
-  }
+  ergodic_adj(batch_cov, m1, config);
 
   // Save the iteration
   stats.add(iter);
