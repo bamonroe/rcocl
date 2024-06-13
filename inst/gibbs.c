@@ -135,13 +135,6 @@ void kernel gibbs (
         mvrnorm(&s, &pars[pari], &aux_chol[cov_index], &ppars[pari], bpars);
         #endif
 
-        if (gid == 1) {
-          //printf("%d %d", bpars, BATCH_TRIANGLE);
-          //plot_lt(chol_buffer, bpars);
-          //plot_lt(cov_buffer, bpars);
-          //printf("determinant: %f\t%f %f\n", det, current_den, proposed_den);
-        }
-
         binfo.pars    = pars;
         binfo.post    = &current;
         binfo.pptr    = &pars[pari];
@@ -343,7 +336,7 @@ void kernel calc_cov (
     chains_done += ADDBATCHSIZE;
   }
 
-  //printf("gid %d, index %d, startpar %d, row %d, col %d, cov: %f, index0: %d, index1: %d\n", gid, index, startpar, row, col, cov, index0, index1);
+  //printf("gid %d, parnum %d, chains %d, index %d, startpar %d, row %d, col %d, cov: %f, index0: %d, index1: %d\n", gid, parnum, chains, index, startpar, row, col, cov, index0, index1);
 
   aux_invcov[gid] = cov;
 }

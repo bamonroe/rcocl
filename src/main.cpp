@@ -146,105 +146,23 @@ void collect_samples(
 
 }
 
-void cond_mvnorm(arma::fmat *cmat, std::vector<float> &means, int pari, List &config) {
-
-  int bnum = cmat->n_rows;
-  int chains = config["chains"];
-
-  float prior_mu  = config["ergodic_mean_prior_mu"];
-  float prior_cov = config["ergodic_mean_prior_invcov"];
-
-  // The inverse of the prior matrix
-  arma::fmat prior_mat(bnum, bnum);
-  prior_mat.diag().fill(prior_cov);
-  if (prior_cov != 0) {
-    prior_mat = arma::inv_sympd(prior_mat);
-  }
-
-  // The inverse of the calculated covariance matrix
-  arma::fmat invcov = arma::inv_sympd(*cmat);
-
-  // The covariance for the conditional normal
-  arma::fmat cond_cov = prior_mat + invcov * chains;
-  cond_cov = arma::inv_sympd(cond_cov);
-
-  // We set the prior mean to 0 so we don't need to calculate part of the term
-  // but I'll set the math here anyway, maybe it'll be worth setting as a config item later
-
-  arma::fvec prior_mean(bnum);
-  prior_mean.fill(prior_mu);
-  // Take the means from the already calculated mean vector, and copy the memory
-  arma::fvec calc_mean(&means.at(pari), bnum, true, false);
-
-  arma::fvec cond_mean = prior_mat * prior_mean + chains * invcov * calc_mean;
-  cond_mean = cond_cov * cond_mean;
-
-  arma::fvec new_mean = arma::mvnrnd(cond_mean, cond_cov);
-
-  //Rcout << means.at(0) << " " << new_mean.at(0) << std::endl;
-
-
-  // Fill the mean vector with the new means
-  for (int i = pari; i < (pari + bnum); i++) {
-    means.at(i) = new_mean.at(i - pari);
-  }
-
-}
-
-void cond_invwishart(arma::fmat *cmat, std::vector<float> &means, int pari, List &config) {
-
-  int chains = config["chains"];
-  int bnum = cmat->n_rows;
-
-  // The prior number of observations. Proper distribution is > 0
-  float prior_v   = config["ergodic_cov_prior_mu"];
-  float prior_cov = config["ergodic_cov_prior_cov"];
-
-  // The inverse of the prior matrix
-  arma::fmat prior_mat(bnum, bnum);
-  prior_mat.diag().fill(prior_cov);
-
-  if (prior_cov != 0.0) {
-    prior_mat = arma::inv_sympd(prior_mat);
-  }
-
-  // The deviations
-  arma::fmat calc_deviations = *cmat * (chains - 0);
-
-  arma::fmat calc_term2 = prior_mat + calc_deviations;
-
-  // Calculate the new covariance using inverse-wishart distribution
-  // and overwrite the cmat matrix
-  arma::fmat new_cov = iwishrnd(calc_term2, chains + prior_v);
-  //Rcout << new_cov << std::endl;
-  *cmat = new_cov;
-
-
-}
-
-void ergodic_adj(std::vector<arma::fmat> &batch_cov, std::vector<rtype> &m1, List &config) {
-
-  bool ergodic_mean_adj = config["ergodic_mean_adj"];
-  bool ergodic_cov_adj  = config["ergodic_cov_adj"];
-  NumericVector batches = config["batches"];
-  arma::fmat* cmat;
-
-  // Here we're updating the mean and covariance matrix so ensure detailed balance
-  int p = 0;
-  int bnum = 0;
-  for (int bi = 0; bi < (int)batches.length(); bi++) {
-    bnum = batches.at(bi);
-    cmat = &batch_cov.at(bi);
-    // Update the mean with a conditional multivariate normal values
-    if (ergodic_mean_adj) {
-      cond_mvnorm(cmat, m1, p, config);
+// Do we adapt this iteration?
+bool adapt_iter(int iter, List &config) {
+  // The adapt_schedule is a list of 2 element vectors telling the lower and
+  // upper bounds of the iteration range where adaption occurs. So we just test
+  // if we're in these bounds
+  List adapt_schedule  = config["adapt_schedule"];
+  NumericVector adapt_range;
+  // Defaults to false
+  bool adapt = false;
+  for (int i = 0; i < adapt_schedule.size(); i++) {
+    adapt_range = adapt_schedule[i];
+    if (adapt_range[0] <= iter && adapt_range[1] >= iter) {
+      adapt = true;
+      break;
     }
-    // Update the covariance using an inverse-wishart
-    if (ergodic_cov_adj) {
-      cond_invwishart(cmat, m1, p, config);
-    }
-    p += bnum;
   }
+  return adapt;
 }
 
 void fmcmc_calc(
@@ -260,10 +178,9 @@ void fmcmc_calc(
 ){
 
   int chains      = config["chains"];
-  int burn_sd     = config["burn_sd"];
   int npars       = config["npar"];
-  bool adapt_all  = config["adapt_all"];
-  bool adapt_none = config["adapt_none"];
+
+  bool adapt = adapt_iter(iter, config);
 
   // For variance I'm using the formula
   // E(X^2) - E(X)^2
@@ -356,8 +273,6 @@ void fmcmc_calc(
     }
   }
 
-  ergodic_adj(batch_cov, m1, config);
-
   // Save the iteration
   stats.add(iter);
   // Save the average posterior
@@ -394,17 +309,13 @@ void fmcmc_calc(
   // It can always be ON with 'ADAPT_ALL'
   // It can always be OFF with 'ADAPT_NONE'
   // It can be on, but only after BURNSD has passed, and you are not collecting samples
-  if (
-      ((iter >= burn_sd && stats.collect_signal == 0) || (adapt_all)) &&
-      (! adapt_none)
-    ) {
+  if ((stats.collect_signal == 0) && adapt) {
 
     // Here's the mean
     rtype *aux_mean;
     for (uint d = 0; d < ocl.ndev ; d++) {
       aux_mean = odat.aux_mean.getv(d);
       for (int p = 0; p < npars; p++) {
-        // Adjust this by a scaling factor to keep acceptance rates in a good range
         *aux_mean = m1.at(p);
         aux_mean++;
       }
@@ -419,6 +330,8 @@ void fmcmc_calc(
     arma::fmat invcov, cholmat;
     bool chol_success = false;
 
+    rtype cmat_mult = config["cmat_mult"];
+
     for (uint d = 0; d < ocl.ndev ; d++) {
 
       aux_invcov = odat.aux_invcov.getv(d);
@@ -428,6 +341,16 @@ void fmcmc_calc(
       for (int bi = 0; bi < (int)batches.length(); bi++) {
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
+
+        // We're adjusting the covariance matrix to be a bit smaller
+        if (cmat_mult > 0) {
+          for (arma::uword crow = 0; crow < cmat->n_rows; crow++) {
+            for (arma::uword ccol = 0; ccol < cmat->n_cols; ccol++) {
+              cmat->at(crow, ccol) = cmat->at(crow, ccol) / (cmat_mult * sqrt(cmat->n_cols));
+            }
+          }
+        }
+
         // Calculate the cholesky decomposition, try up to 5 times to get it right
         chol_success = false;
         for (int chol_tries = 0; chol_tries < 5; chol_tries++) {

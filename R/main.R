@@ -8,10 +8,10 @@ set_default <- function(cfg, name, value) {
 
 get_nchains <- function(config) {
   chains <- sum(unlist(lapply(config$device_list, "[[", "work_items")))
+  chains
 }
 
 check_config_terms <- function(config) {
-
   # Some terms are required in the config
   required_cfg <- c("draws", "fn", "device_list", "algo")
   check <- ! required_cfg %in% names(config)
@@ -51,11 +51,9 @@ check_config_terms <- function(config) {
     "dlnorm", "ldigamma")
   if (config$fn %in% forbidden_fname)
     stop("You can't name your function mhmc or gibbs")
-
 }
 
 check_init <- function(init, config) {
-
   # How many chains are being run
   chains <- get_nchains(config)
   chains_per_super      <- chains / config$super_chains
@@ -108,7 +106,25 @@ check_init <- function(init, config) {
     stop("`init` needs to be a list of equal sized numeric vectors, or a numeric vector")
   }
   init
+}
 
+get_adapt_schedule <- function(config) {
+  adapt_steps <- config$adapt_steps
+  skip <- config$skip
+
+  if (adapt_steps == 0) {
+    list(c(0, 0))
+  } else if (skip >= (adapt_steps * 2)) {
+    step_size <- skip / (adapt_steps * 2)
+    lapply(2 * seq_len(adapt_steps), function(i) {
+      start <- (i - 2) * step_size + 1
+      end   <- (i - 1) * step_size
+      round(c(start, end))
+    })
+  } else {
+    warning("Not enough adapt_steps for this number of draws, adapting for first half of draws")
+    list(c(1, ceiling(skip / 2)))
+  }
 }
 
 clean_config <- function(config, init, init_sd) {
@@ -124,31 +140,22 @@ clean_config <- function(config, init, init_sd) {
   config <- set_default(config, "show_every", 1)
   # The multiplier of the parameter standard deviation to get the jump vector
   config <- set_default(config, "sd_mult",    1)
-  # How many times should the gibbs sampler loop on the device. Jump vector is not updated between runs, and only the values of the last run is saved.
+  # How many times should the gibbs sampler loop on the device. Jump vector is
+  # not updated between runs, and only the values of the last run is saved.
   config <- set_default(config, "mcmc_runs",  1)
-  # Keep every iteration that is a multiple of this number passed the skip iterations
+  # Keep every iteration that is a multiple of this number passed the skip
+  # iterations
   config <- set_default(config, "keep_every", 1)
   # This is the "warmup" iterations that aren't considered for collection
   config <- set_default(config, "skip",       100)
-  # How many iterations to not apply the adaptive jump distribution
-  config <- set_default(config, "burn_sd",    1)
+
+  # How much to scale the sqrt of the covmat by when adjusting it?
+  config <- set_default(config, "cmat_mult",  2.4)
   # Should the adaptive jump rule be applied to ALL iterations?
-  config <- set_default(config, "adapt_all",  FALSE)
-  # Should the adaptive jump rule be applied to NO iterations?
-  config <- set_default(config, "adapt_none", FALSE)
+  config <- set_default(config, "adapt_steps", 4)
+  config <- set_default(config, "adapt_schedule", get_adapt_schedule(config))
+  print(config$adapt_schedule)
 
-  # Should we sample mean and covariance randomly to ensure ergodicity
-  config <- set_default(config, "ergodic_mean_adj", TRUE)
-  config <- set_default(config, "ergodic_cov_adj", TRUE)
-  config <- set_default(config, "ergodic_cov_prior_mu", 1)
-  config <- set_default(config, "ergodic_cov_prior_cov", .1)
-  config <- set_default(config, "ergodic_mean_prior_mu",  0)
-  config <- set_default(config, "ergodic_mean_prior_invcov", .0001)
-
-  # Use the auto-burn rule to determine how long to warmup
-  config <- set_default(config, "auto_burn",  FALSE)
-  config <- set_default(config, "auto_lag",   100)
-  config <- set_default(config, "auto_sig",   .05)
   # A list of constants to pass to the kernels
   config <- set_default(config, "constants",  list())
   config <- set_default(config, "super_chains", chains)
