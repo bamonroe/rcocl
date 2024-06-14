@@ -172,7 +172,6 @@ void fmcmc_calc(
   OclHandler &ocl,
   Stats &stats,
   std::vector<rtype> &m1,
-  std::vector<rtype> &m2,
   std::vector<rtype> &a1,
   List &config
 ){
@@ -182,16 +181,8 @@ void fmcmc_calc(
 
   bool adapt = adapt_iter(iter, config);
 
-  // For variance I'm using the formula
-  // E(X^2) - E(X)^2
-  // E(X)   is m1
-  // E(X^2) is m2
-  // I could multiply this by CHAINS / (CHAINS - 1) for the degrees of
-  // freedom correction, but since I typically have CHAINS > 1000, this is
-  // a really small correction
-
-  // Set m1, m2, and accept to 0
-  std::fill(m2.begin(), m2.end(), 0);
+  // Set m1 and accept to 0
+  std::fill(m1.begin(), m1.end(), 0);
   std::fill(a1.begin(), a1.end(), 0);
 
   // Average posterior
@@ -214,7 +205,6 @@ void fmcmc_calc(
   // Each device contains that device's portion of the mean and acceptance ratio
   // We need to sum these portions to get the real mean and acceptance ratio
   rtype *mean_i, *accept_i;
-  std::fill(m1.begin(), m1.end(), 0);
   for (uint d = 0; d < ocl.ndev ; d++) {
     mean_i   = odat.aux_mean.getv(d);
     accept_i = odat.accepts.getv(d);
@@ -255,6 +245,8 @@ void fmcmc_calc(
     for (int bi = 0; bi < (int)batches.length(); bi++) {
       bnum = batches.at(bi);
       cmat = &batch_cov.at(bi);
+      //Rcout << "iter: " << iter << ", Cmat for batch: " << bi << " Device: " << device << std::endl;
+      //Rcout << *cmat << std::endl;
       qbase = p;
       for (int row = 0; row < bnum; row++) {
         for (int col = 0; col <= row; col++) {
@@ -342,6 +334,9 @@ void fmcmc_calc(
         bnum = batches.at(bi);
         cmat = &batch_cov.at(bi);
 
+        //Rcout << "iter: " << iter << ", Cmat for batch: " << bi << std::endl;
+        //Rcout << *cmat << std::endl;
+
         // We're adjusting the covariance matrix to be a bit smaller
         if (cmat_mult > 0) {
           for (arma::uword crow = 0; crow < cmat->n_rows; crow++) {
@@ -359,7 +354,7 @@ void fmcmc_calc(
             break;
           } else {
             // Add a small amount to the diagonals to hopefully make the eigen values positive
-            *cmat += arma::eye<arma::fmat>(cmat->n_rows, cmat->n_rows) * 1e-5;
+            *cmat += arma::eye<arma::fmat>(cmat->n_rows, cmat->n_rows) * 1e-4;
           }
         }
 
@@ -669,7 +664,6 @@ List full_mcmc
 
   // Between chain variance
   std::vector<rtype> m1(npars);
-  std::vector<rtype> m2(npars);
   std::vector<rtype> a1(npars);
 
   // This is the number of iterations from when the collect signal was given
@@ -701,7 +695,7 @@ List full_mcmc
     ocl.finish();
 
     // Calculate the jump distribution
-    fmcmc_calc(odat, samples, iter, ocl, stats, m1, m2, a1, config);
+    fmcmc_calc(odat, samples, iter, ocl, stats, m1, a1, config);
 
     ocl.finish();
 

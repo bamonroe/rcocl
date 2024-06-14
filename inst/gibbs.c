@@ -288,17 +288,17 @@ void kernel calc_cov (
   int gid = get_global_id(0);
   // Since we have batches, we need to find the index of this worker in the full
   // aux_cov vector, which includes all batches
-  int i = 0;
+  int batch = 0;
   // This is the index in the correct triangle for this worker
   int index = gid;
-  int thisbatch = batches[i] * (batches[i] + 1) / 2;
+  int thisbatch = batches[batch] * (batches[batch] + 1) / 2;
   int startpar = 0;
   while (index >= thisbatch) {
     // The right hand side is the size of the lower triangle for batch i
     index -= thisbatch;
-    startpar += batches[i];
-    i++;
-    thisbatch = batches[i] * (batches[i] + 1) / 2;
+    startpar += batches[batch];
+    batch++;
+    thisbatch = batches[batch] * (batches[batch] + 1) / 2;
   }
 
   // how many pars are there and how many TOTAL chains (dev_chains is the number of chains on this device)
@@ -336,7 +336,7 @@ void kernel calc_cov (
     chains_done += ADDBATCHSIZE;
   }
 
-  //printf("gid %d, parnum %d, chains %d, index %d, startpar %d, row %d, col %d, cov: %f, index0: %d, index1: %d\n", gid, parnum, chains, index, startpar, row, col, cov, index0, index1);
+  //printf("gid %d, batch %d, parnum %d, chains %d, dev_chains %d, index %d, startpar %d, row %d, col %d, cov: %f, index0: %d, index1: %d\n", gid, batch, parnum, chains, dev_chains, index, startpar, row, col, cov, index0, index1);
 
   aux_invcov[gid] = cov;
 }

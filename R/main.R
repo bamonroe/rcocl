@@ -154,7 +154,6 @@ clean_config <- function(config, init, init_sd) {
   # Should the adaptive jump rule be applied to ALL iterations?
   config <- set_default(config, "adapt_steps", 4)
   config <- set_default(config, "adapt_schedule", get_adapt_schedule(config))
-  print(config$adapt_schedule)
 
   # A list of constants to pass to the kernels
   config <- set_default(config, "constants",  list())
