@@ -391,7 +391,7 @@ void norm_to_lnnorm(float *m, float *s)
 }
 
 // This is defined in terms of the mean and standard deviation of the log-normal distribution
-float dlnorm(float x, float m, float s)
+float dlnorm_adj(float x, float m, float s)
 {
 	norm_to_lnnorm(&m, &s);
 
@@ -404,6 +404,12 @@ float dlnorm(float x, float m, float s)
 
 	return o;
 };
+
+// This is defined the normal way where m and s are the underlying normal distribution moments
+float ldlnorm(float x, float m, float s)
+{
+  return -log(x) -log(s) - .5 * log(PI2) - pow((float)(log(x) - m), (float)2.0) / (2.0 * pow((float)s, (float)2.0));
+}
 
 // Inverse-Gamma density function
 float ldigamma(float x, float a, float b) {
