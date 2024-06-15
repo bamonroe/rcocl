@@ -297,7 +297,7 @@ get_covinfo <- function(init_sd, batches) {
     par_end   <- par_start + batch - 1
 
     # The covariance matrix
-    covmat  <- diag(init_sd[par_start:par_end]^2)
+    covmat  <- diag(init_sd[par_start:par_end]^2, nrow = batch, ncol = batch)
     # The Choleskey decomposition
     cholmat <- t(chol(covmat))
     # The inverse of the covariance matrix

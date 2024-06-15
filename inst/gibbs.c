@@ -136,7 +136,7 @@ void kernel gibbs (
         #endif
 
         binfo.pars    = pars;
-        binfo.post    = &current;
+        binfo.target  = &current;
         binfo.pptr    = &pars[pari];
 
         // Get the current value of the conditional posterior
@@ -146,7 +146,7 @@ void kernel gibbs (
         );
 
         binfo.pars    = ppars;
-        binfo.post    = &proposed;
+        binfo.target  = &proposed;
         binfo.pptr    = &ppars[pari];
 
         // Get the value of the proposed conditional posterior
@@ -184,9 +184,9 @@ void kernel gibbs (
         }
       } else {
         // If we're sampling directly
-        binfo.pars = ppars;
-        binfo.post = &proposed;
-        binfo.pptr = &ppars[pari];
+        binfo.pars   = ppars;
+        binfo.target = &proposed;
+        binfo.pptr   = &ppars[pari];
         @@function_name@@ (
           &binfo,
           @@fn_user_args@@

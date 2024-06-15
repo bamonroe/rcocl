@@ -28,7 +28,7 @@ typedef struct BatchInfo {
   uint  *rng; // Pointer to the RNG state
   uint  stype; // What type of sampler? (0) MCMC or (1) Direct?
   float *pars; // the array of parameters
-  float *post; // pointer to the posterior probability
+  float *target; // pointer to the posterior probability
   float *pptr;  // Pointer to pars[pari];
 } BatchInfo;
 
@@ -69,7 +69,7 @@ float dnorm(float x, float m, float s)
 
 float ldnorm(float x, float m, float s)
 {
-	return -log(s) - .5 * log(PI2) - pow((float)(x - m), (float)2.0) / (2.0 * pow((float)s, (float)2.0));
+  return -log(s) - .5 * log(PI2) - pow((float)(x - m), (float)2.0) / (2.0 * pow((float)s, (float)2.0));
 };
 
 float pnorm(float x, float m, float s)
