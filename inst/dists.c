@@ -16,10 +16,6 @@
 #define BATCH_TRIANGLE (BATCHMAX * (BATCHMAX + 1) / 2)
 #endif
 
-#ifndef BATCHMAX
-#define BATCHMAX 10
-#endif
-
 typedef struct BatchInfo {
   int pari;  // The index of the first parameter in the batch
   int batch; // Which batch are we estimating
