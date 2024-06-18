@@ -95,8 +95,15 @@ float qnorm(float x, float m, float s)
 
 float rnorm(uint* s, float mean, float sd)
 {
-	float ru = runif(s);
-	return qnorm(ru, mean, sd);
+  float ru, out;
+  for (int try = 0; try < 5; try++) {
+    ru  = runif(s);
+    out = qnorm(ru, mean, sd);
+    if (isfinite(out)) {
+      try = 6;
+    }
+  }
+  return out;
 };
 
 // get the index in the array representing the lower-triangle of a symmetric matrix
@@ -420,15 +427,23 @@ float ldigamma(float x, float a, float b) {
 }
 
 float rgamma(uint *s, int a, float b) {
-float su = 0;
-for (int i = 0; i < a; i++) {
-	su += log(runif(s));
-}
-return(-su / b);
+
+  float sum_unif = 0;
+  for (int try = 0; try < 5; try++) {
+    sum_unif = 0;
+    for (int i = 0; i < a; i++) {
+      sum_unif += log(runif(s)) / b;
+    }
+    if (isfinite(sum_unif)) {
+      try = 6;
+    }
+  }
+
+  return(-sum_unif);
 }
 
 float rigamma(uint *s, int a, float b) {
-	return(1 / rgamma(s, a, b));
+	return(1.0 / rgamma(s, a, b));
 }
 
 // Inverse-Chi2 densisty function
