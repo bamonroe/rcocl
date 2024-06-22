@@ -250,12 +250,13 @@ void fmcmc_calc(
       qbase = p;
       for (int row = 0; row < bnum; row++) {
         for (int col = 0; col <= row; col++) {
+
           q = qbase + col;
           //Rcout << "p,q: " << p << "," << q << "row,col: " << row << "," << col << " invcov: " << *invcov << " mp,mq: " << m1.at(p) << "," << m1.at(q) << std::endl;
           // It's a symmetric matrix, so we don't need to loop over the whole thing
-          cmat->at(row, col)   += *invcov - m1.at(p) * m1.at(q);
+          cmat->at(row, col)   += *invcov - (m1.at(p) * m1.at(q)) / ocl.ndev;
           if (row != col) {
-            cmat->at(col, row) += *invcov - m1.at(p) * m1.at(q);
+            cmat->at(col, row) += *invcov - (m1.at(p) * m1.at(q)) / ocl.ndev;
           }
           // Increment the row varaible
           invcov++;
@@ -359,6 +360,7 @@ void fmcmc_calc(
         }
 
         if (! chol_success) {
+          *cmat -= arma::eye<arma::fmat>(cmat->n_rows, cmat->n_rows) * 4e-4;
           Rcout << "Batch (0-indexed): " << bi << std::endl;
           Rcout << "Cholesky decomposition failed after 5 tries for matrix:" << std::endl;
           Rcout << *cmat << std::endl;
