@@ -1,6 +1,6 @@
 Package: rcocl
 Title: MC OpenCL
-Version: 0.5.4
+Version: 0.5.5
 Authors@R: person('Brian Albert', 'Monroe', email = 'brianalbertmonroe@gmail.com', role = c('aut', 'cre'))
 Description: Provides various Markov Chain algorithms in OpenCL
 Depends: R (>= 3.5.1)
@@ -14,4 +14,4 @@ LinkingTo:
 Imports:
 	Rcpp,
 	RcppArmadillo
-RoxygenNote: 7.3.1
+RoxygenNote: 7.3.2
