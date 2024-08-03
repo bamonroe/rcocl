@@ -33,6 +33,8 @@ struct Odata {
   Ovec<cl_uint> batches;
   // The arrays for the sampling type
   Ovec<cl_uint> stype;
+  // The arrays for the sampling type
+  Ovec<cl_uint> iter_info;
 };
 
 void fmcmc_display(
@@ -69,7 +71,7 @@ void fmcmc_display(
   if (showme) {
     Rcout  
       << prefix
-      << "iter: "    << std::left << std::setw(6) << iter
+      << " iter: "    << std::left << std::setw(6) << iter
       << " post: "   << std::left << std::setw(10) << post
       << " par["     << show_sd << "]: " << std::right << std::setw(10) << std::setprecision(6) << std::fixed << par
       << "  sd["     << show_sd << "]: " << std::left << std::setw(10) << std::setprecision(6) << std::fixed << sd  << std::left << std::setw(10)
@@ -147,18 +149,26 @@ void collect_samples(
 }
 
 // Do we adapt this iteration?
-bool adapt_iter(int iter, List &config) {
+uint adapt_iter(int iter, List &config) {
   // The adapt_schedule is a list of 2 element vectors telling the lower and
   // upper bounds of the iteration range where adaption occurs. So we just test
   // if we're in these bounds
   List adapt_schedule  = config["adapt_schedule"];
   NumericVector adapt_range;
   // Defaults to false
-  bool adapt = false;
+  uint adapt = 0;
   for (int i = 0; i < adapt_schedule.size(); i++) {
     adapt_range = adapt_schedule[i];
-    if (adapt_range[0] <= iter && adapt_range[1] >= iter) {
-      adapt = true;
+    if (adapt_range[1] == (iter - 1)) {
+      Rcout << "** Adaptation ended" << std::endl;
+      adapt = 1;
+      break;
+    } else if (adapt_range[0] == iter) {
+      Rcout << "** Starting an adaptation" << std::endl;
+      adapt = 2;
+      break;
+    } else if (adapt_range[0] < iter && adapt_range[1] >= iter) {
+      adapt = 2;
       break;
     }
   }
@@ -179,7 +189,7 @@ void fmcmc_calc(
   int chains      = config["chains"];
   int npars       = config["npar"];
 
-  bool adapt = adapt_iter(iter, config);
+  uint adapt = adapt_iter(iter, config);
 
   // Set m1 and accept to 0
   std::fill(m1.begin(), m1.end(), 0);
@@ -297,12 +307,25 @@ void fmcmc_calc(
     }
   }
 
+  // Very basic, we always have to updat the iteration and the use_mean signal
+  uint use_mean = config["use_mean"];
+  uint *iter_info;
+  for (uint d = 0; d < ocl.ndev ; d++) {
+    iter_info = odat.iter_info.getv(d);
+    iter_info[0] = iter;
+    iter_info[1] = use_mean == 1 && adapt > 1 ? 1 : 0;
+  }
+  ocl.write_buffer<Ovec<uint>&>(odat.iter_info);
 
-  // There are several configurations that control whether we adaptively update the jump vector.
-  // It can always be ON with 'ADAPT_ALL'
-  // It can always be OFF with 'ADAPT_NONE'
-  // It can be on, but only after BURNSD has passed, and you are not collecting samples
-  if ((stats.collect_signal == 0) && adapt) {
+  // We adjust the cmat based on where we are in the adapt_schedule
+  NumericVector cmat_mult = config["cmat_mult"];
+  float cmat_mult_use = 1.0;
+  cmat_mult_use = adapt >  0 ? cmat_mult[0] : cmat_mult_use;
+  cmat_mult_use = adapt == 1 ? cmat_mult[1] : cmat_mult_use;
+
+  // We adjust the covariance if we're adapting, which is adapt > 1, and if
+  // we're not collecting.
+  if ((stats.collect_signal == 0) && adapt > 0) {
 
     // Here's the mean
     rtype *aux_mean;
@@ -323,8 +346,6 @@ void fmcmc_calc(
     arma::fmat invcov, cholmat;
     bool chol_success = false;
 
-    rtype cmat_mult = config["cmat_mult"];
-
     for (uint d = 0; d < ocl.ndev ; d++) {
 
       aux_invcov = odat.aux_invcov.getv(d);
@@ -339,10 +360,10 @@ void fmcmc_calc(
         //Rcout << *cmat << std::endl;
 
         // We're adjusting the covariance matrix to be a bit smaller
-        if (cmat_mult > 0) {
+        if (cmat_mult.at(0) > 0) {
           for (arma::uword crow = 0; crow < cmat->n_rows; crow++) {
             for (arma::uword ccol = 0; ccol < cmat->n_cols; ccol++) {
-              cmat->at(crow, ccol) = cmat->at(crow, ccol) / (cmat_mult * sqrt(cmat->n_cols));
+              cmat->at(crow, ccol) = cmat->at(crow, ccol) / (cmat_mult_use * sqrt(cmat->n_cols));
             }
           }
         }
@@ -388,7 +409,9 @@ void fmcmc_calc(
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_chol);
     ocl.write_buffer<Ovec<rtype>&>(odat.aux_logdet);
     ocl.finish();
+
   }
+
 }
 
 Odata ocl_setup(
@@ -397,9 +420,7 @@ Odata ocl_setup(
   List          &dat,
   NumericVector &init,
   NumericVector &init_mean,
-  List          &covinfo,
-  IntegerVector &batches,
-  IntegerVector &sampling_type
+  List          &covinfo
 ) {
 
   int npars  = config["npar"];
@@ -408,6 +429,13 @@ Odata ocl_setup(
   NumericVector init_invcov = covinfo["invcov"];
   NumericVector init_chol   = covinfo["cholesky"];
   NumericVector init_logdet = covinfo["logdet"];
+
+  // The batches of parameters to run with gibbs
+  IntegerVector batches = config["batches"];
+  // The type of sampler used for each batch
+  IntegerVector sampling_type = config["sampler"];
+  // Some information about the current iteration
+  IntegerVector iter_info = config["iter_info"];
 
   // Buffer for the posterior 
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, 1, true, "post");
@@ -427,10 +455,12 @@ Odata ocl_setup(
 
   // Buffer to hold the average acceptance states
   ocl.make_buffer<rtype>(CL_MEM_READ_WRITE, npars, true, "accepts");
-  // Buffer to hold the batch infamtion
+  // Buffer to hold the batch information
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, batches.length(), false, "batches");
-  // Buffer to hold the sampling type infamtion
+  // Buffer to hold the sampling type information
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, sampling_type.length(), false, "sampling_type");
+  // Buffer to hold the iteration information
+  ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, iter_info.length(), false, "iter_info");
 
   // Buffer to hold the info for the calculation of mean and covariance
   ocl.make_buffer<cl_uint>(CL_MEM_READ_ONLY, 2, false, "parinfo");
@@ -489,12 +519,14 @@ Odata ocl_setup(
     // The arrays for the batch info
     Ovec<cl_uint>(&ocl, 8),
     // The arrays for the sampling type
-    Ovec<cl_uint>(&ocl, 9)
+    Ovec<cl_uint>(&ocl, 9),
+    // The arrays for the iteration info
+    Ovec<cl_uint>(&ocl, 10)
   };
 
   // Initialize the parameter vector
   rtype   *post_init, *par_init, *mean_init, *invcov_init, *chol_init, *logdet_init, *accept_init;
-  cl_uint *rng_init, *batch_init, *stype_init;
+  cl_uint *rng_init, *batch_init, *stype_init, *iter_info_init;
 
   int counter = 0;
   // loop through all devices to initialize per-device
@@ -510,8 +542,9 @@ Odata ocl_setup(
     logdet_init = odat.aux_logdet.getv(d);
 
     accept_init   = odat.accepts.getv(d);
-    batch_init = odat.batches.getv(d);
-    stype_init = odat.stype.getv(d);
+    batch_init    = odat.batches.getv(d);
+    stype_init    = odat.stype.getv(d);
+    iter_info_init = odat.iter_info.getv(d);
 
     // Initialize the batch information
     for (int i = 0; i < batches.length(); i++) {
@@ -522,6 +555,11 @@ Odata ocl_setup(
     for (int i = 0; i < sampling_type.size(); i++) {
       *stype_init = sampling_type.at(i);
       stype_init++;
+    }
+    // Initialize the iteration info
+    for (int i = 0; i < iter_info.size(); i++) {
+      *iter_info_init = iter_info.at(i);
+      iter_info_init++;
     }
 
     // initialize the inverse covariance vector and cholesky decomposition 
@@ -569,7 +607,7 @@ Odata ocl_setup(
   // Write the buffers for the initialized vectors
   ocl.write_buffer<Ovec<rtype>&>(odat.post);
   ocl.write_buffer<Ovec<rtype>&>(odat.par);
-  ocl.write_buffer<Ovec<cl_uint>&>(odat.rng);
+  ocl.write_buffer<Ovec<uint>&>(odat.rng);
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_mean);
 
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_invcov);
@@ -577,8 +615,9 @@ Odata ocl_setup(
   ocl.write_buffer<Ovec<rtype>&>(odat.aux_logdet);
 
   ocl.write_buffer<Ovec<rtype>&>(odat.accepts);
-  ocl.write_buffer<Ovec<cl_uint>&>(odat.batches);
-  ocl.write_buffer<Ovec<cl_uint>&>(odat.stype);
+  ocl.write_buffer<Ovec<uint>&>(odat.batches);
+  ocl.write_buffer<Ovec<uint>&>(odat.stype);
+  ocl.write_buffer<Ovec<uint>&>(odat.iter_info);
 
   // Make sure everything is synced at this point
   ocl.finish();
@@ -623,9 +662,7 @@ List full_mcmc
   std::string algo = config["algo"];
 
   // The batches of parameters to run with gibbs
-  IntegerVector batches       = config["batches"];
-  IntegerVector sampling_type = config["sampler"];
-
+  IntegerVector batches = config["batches"];
   // The size of the invcov vector across all batches
   int total_batches = 0;
   for (int i = 0; i < batches.size(); i++) {
@@ -643,7 +680,7 @@ List full_mcmc
   // Get all platforms (devices)
   OclHandler ocl(device_list, codeinfo);
   // Initialize the buffers on the devices
-  Odata odat = ocl_setup(ocl, config, dat, init, init_mean, covinfo, batches, sampling_type);
+  Odata odat = ocl_setup(ocl, config, dat, init, init_mean, covinfo);
 
   // Set the numeric vector that will hold all the samples
   // Extra cols:

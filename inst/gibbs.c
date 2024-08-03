@@ -37,12 +37,13 @@ void kernel gibbs (
   global   float* accept,
   constant uint*  batches,
   constant uint*  sample_type,
+  constant uint*  iter_info,
   // user args
   @@def_user_args@@
 )
 {
   // The id for this worker
-  int gid  = get_global_id(0);
+  uint gid  = get_global_id(0);
   // Initialize the rng state
   uint s = rng_state[gid];
 
@@ -90,6 +91,8 @@ void kernel gibbs (
   // Some things are common to everything
   binfo.batches = batches;
   binfo.rng     = &s;
+  binfo.iter    = iter_info[0];
+  binfo.gid     = gid;
 
   for (int iter = 0; iter < MCMC_RUNS; iter++) {
     // This is Gibbs sampling with an embedded Metropolis Hastings algorithm
@@ -112,10 +115,10 @@ void kernel gibbs (
       current  = 0.0;
       proposed = 0.0;
 
-      binfo.pari    = pari;
-      binfo.batch   = batch;
-      binfo.bpars   = bpars;
-      binfo.stype   = stype;
+      binfo.pari  = pari;
+      binfo.batch = batch;
+      binfo.bpars = bpars;
+      binfo.stype = stype;
 
       // Use the metropolis algorithm
       if (stype == 0) {
@@ -123,21 +126,27 @@ void kernel gibbs (
         // Propose new values for the parameters in this batch
         jump_adjust = 0;
 
-        #if USEMEAN > 0
-        // Get the random values
-        mvrnorm(&s, &means[pari], &aux_chol[cov_index], &ppars[pari], bpars);
-        // Get the density of the current and proposed parameters
-        current_den  = lmvdnorm_inv_det(&pars[pari],  &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
-        proposed_den = lmvdnorm_inv_det(&ppars[pari], &aux_mean[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
-        jump_adjust  = (current_den - proposed_den);
-        #else
-        // Get the random values
-        mvrnorm(&s, &pars[pari], &aux_chol[cov_index], &ppars[pari], bpars);
-        #endif
+        if (iter_info[1] == 1) {
+          // We're adjusting the local means to be halfway between the means and the current pars
+          // This allows a little less agressive a jump for the individual chains
+          for (int bp = 0; bp < bpars; bp++) {
+            means[pari + bp] = pars[pari + bp] + ((float)iter_info[2] / 1000.0) * (means[pari + bp] - pars[pari + bp]);
+          }
+          // Get the random values
+          mvrnorm(&s, &means[pari], &aux_chol[cov_index], &ppars[pari], bpars);
+          // Get the density of the current and proposed parameters
+          current_den  = lmvdnorm_inv_det(&pars[pari],  &means[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
+          proposed_den = lmvdnorm_inv_det(&ppars[pari], &means[pari], &aux_invcov[cov_index], aux_logdet[batch], bpars);
+          jump_adjust  = (current_den - proposed_den);
+        } else {
+          // Get the random values
+          mvrnorm(&s, &pars[pari], &aux_chol[cov_index], &ppars[pari], bpars);
+        }
 
-        binfo.pars    = pars;
-        binfo.target  = &current;
-        binfo.pptr    = &pars[pari];
+        binfo.pars     = pars;
+        binfo.target   = &current;
+        binfo.pptr     = &pars[pari];
+        binfo.prop_num = 0;
 
         // Get the current value of the conditional posterior
         @@function_name@@ (
@@ -145,9 +154,10 @@ void kernel gibbs (
           @@fn_user_args@@
         );
 
-        binfo.pars    = ppars;
-        binfo.target  = &proposed;
-        binfo.pptr    = &ppars[pari];
+        binfo.pars     = ppars;
+        binfo.target   = &proposed;
+        binfo.pptr     = &ppars[pari];
+        binfo.prop_num = 1;
 
         // Get the value of the proposed conditional posterior
         @@function_name@@ (

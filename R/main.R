@@ -150,10 +150,27 @@ clean_config <- function(config, init, init_sd) {
   config <- set_default(config, "skip",       100)
 
   # How much to scale the sqrt of the covmat by when adjusting it?
-  config <- set_default(config, "cmat_mult",  2.4)
+  config <- set_default(config, "cmat_mult",  c(1, 2.4))
   # Should the adaptive jump rule be applied to ALL iterations?
   config <- set_default(config, "adapt_steps", 4)
   config <- set_default(config, "adapt_schedule", get_adapt_schedule(config))
+
+  # Should we be using the inter-chain mean as the mean of the multivariate
+  # normal proposal distribution?
+  config <- set_default(config, "use_mean", 0)
+  config <- set_default(config, "mean_frac", 500)
+  # Initialize the iter_info vector based on use mean and the adapt_schedule,
+  # this actually isn't able to be set by the user, I can't think of a reason
+  # to leave it up to the user.
+
+  # [1] is the iteration number, so always 1
+  # [2] is whether or not to use the mean. This only happens with "use_mean",
+  # and needs a default to 1 if the adapt_schedule starts at iteration 1,
+  # otherwise this will be set by the adapt_schedule in the full mcmc function
+  # [3] is 1000x the fraction of the distance between the calculated means and
+  # the current state to use for the proposal distribution
+  iter_info <- config$use_mean == 1 && min(unlist(config$adapt_schedule)) == 1
+  config$iter_info <- c(1, ifelse(iter_info, 1, 0), config$mean_frac)
 
   # A list of constants to pass to the kernels
   config <- set_default(config, "constants",  list())

@@ -511,7 +511,8 @@ void OclHandler::run_kernel(std::string kernel_name)
     "aux_logdet",
     "accepts",
     "batches",
-    "sampling_type"
+    "sampling_type",
+    "iter_info"
   };
 
   int arg_index = 0;

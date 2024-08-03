@@ -26,6 +26,9 @@ typedef struct BatchInfo {
   float *pars; // the array of parameters
   float *target; // pointer to the posterior probability
   float *pptr;  // Pointer to pars[pari];
+  uint  iter;  // What GLOBAL iteration we're on - not inclusive of MCMC_RUN
+  uint  prop_num;  // is this the base (0) or proposed (1) parameter set
+  uint  gid;  // the global worker ID - used in gibbs, might as well save it
 } BatchInfo;
 
 
@@ -281,7 +284,7 @@ float lmvdnorm(
 //' @param dim           the dimension of the covariance matrix
 float lmvdnorm_inv_det(
   float* xmat,
-  global float* mean,
+  float* mean,
   global float* inverse_sigma,
   float det,
   int dim
