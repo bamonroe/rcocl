@@ -3,9 +3,9 @@
 /usr/include/R/
 -DNDEBUG 
 -I
-/home/bam/.local/share/R/libs/Rcpp/include
+/home/bam/.local/share/R_library/library/Rcpp/include
 -I
-/home/bam/.local/share/R/libs/RcppArmadillo/include
+/home/bam/.local/share/R_library/library/RcppArmadillo/include
 -I
 /usr/include/CL/
 -D_FORTIFY_SOURCE=2
