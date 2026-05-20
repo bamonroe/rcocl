@@ -1,6 +1,10 @@
-.ccls-cache/
+*.o
+*.so
+*.rds
+*.cl
+*.bin
+full.c
 .Rproj.user
 .Rhistory
 .RData
 tags
-build.log
